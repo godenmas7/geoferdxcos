@@ -1,0 +1,826 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#090612" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Geoferdzx OS — Multi-STB Panel</title>
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.css" crossorigin="anonymous" />
+</head>
+<body class="accent-purple eco">
+  <!-- Dynamic Wallpaper Layers (Active on Login AND ALL OS Views!) -->
+  <div id="wp-bg" class="wp-bg"></div>
+  <div id="wp-dim" class="wp-dim"></div>
+
+  <!-- LOGIN OVERLAY -->
+  <div id="login-screen" class="login-screen hidden">
+    <div class="login-card glass">
+      <img src="/icon.svg" alt="Geoferdzx" class="login-logo" />
+      <h1 id="login-title">Geoferdzx OS</h1>
+      <p id="login-sub" class="muted">Web OS Panel Multi-STB Armbian</p>
+      <form id="login-form" autocomplete="off">
+        <label class="field">
+          <span>Username</span>
+          <input id="login-user" type="text" value="admin" required autocomplete="username" />
+        </label>
+        <label class="field">
+          <span>Password</span>
+          <input id="login-pass" type="password" placeholder="Masukkan password" required autocomplete="current-password" />
+        </label>
+        <div id="login-error" class="form-error hidden"></div>
+        <button type="submit" class="btn btn-primary btn-block">Masuk ke Geoferdzx</button>
+      </form>
+      <p class="login-hint muted">Default instalasi: <code>admin</code> / <code>geoferdzx</code> (segera ganti di Setelan).</p>
+    </div>
+  </div>
+
+  <!-- AMBIENT TV / MONITOR MODE OVERLAY -->
+  <div id="ambient-screen" class="ambient-screen hidden">
+    <button id="btn-ambient-exit" class="btn btn-sm btn-ghost ambient-exit">✕ Keluar (Esc)</button>
+    <div class="ambient-center">
+      <div id="amb-clock" class="amb-clock">--:--</div>
+      <div id="amb-date" class="amb-date">--</div>
+      <div class="amb-grid">
+        <div class="amb-card glass">
+          <div class="amb-head"><strong>STB 2 • Geoferdzx</strong><span class="dot dot-ok"></span></div>
+          <div class="amb-stats">
+            <div><small>CPU</small><strong id="amb-s2-cpu">0%</strong></div>
+            <div><small>RAM</small><strong id="amb-s2-ram">0%</strong></div>
+            <div><small>Suhu</small><strong id="amb-s2-temp">--°C</strong></div>
+          </div>
+        </div>
+        <div class="amb-card glass">
+          <div class="amb-head"><strong>STB 1 • CasaOS</strong><span id="amb-s1-dot" class="dot dot-muted"></span></div>
+          <div class="amb-stats">
+            <div><small>CPU</small><strong id="amb-s1-cpu">--</strong></div>
+            <div><small>RAM</small><strong id="amb-s1-ram">--</strong></div>
+            <div><small>Suhu</small><strong id="amb-s1-temp">--</strong></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MAIN OS SHELL (Fixed viewport height + isolated internal scroll!) -->
+  <div id="os-shell" class="os-shell hidden">
+    <!-- Top Floating System Bar -->
+    <header class="topbar glass">
+      <div class="topbar-left">
+        <button class="brand-btn" data-view="home" title="Geoferdzx Home">
+          <img src="/icon.svg" alt="" class="topbar-logo" />
+          <div class="brand-meta">
+            <span id="os-brand" class="brand-name">Geoferdzx OS</span>
+            <span id="device-sub" class="brand-sub">STB 2 • Armbian</span>
+          </div>
+        </button>
+      </div>
+
+      <div class="topbar-center desktop-only">
+        <div class="pill-stat" title="Penggunaan CPU akurat (delta /proc/stat)">
+          <span class="dot dot-accent"></span>
+          <span>CPU</span>
+          <strong id="tb-cpu">0%</strong>
+        </div>
+        <div class="pill-stat" title="RAM fisik terpakai (MemTotal - MemAvailable)">
+          <span class="dot dot-soft"></span>
+          <span>RAM</span>
+          <strong id="tb-ram">0%</strong>
+        </div>
+        <div class="pill-stat" title="Suhu CPU/SoC">
+          <span class="dot dot-amber"></span>
+          <strong id="tb-temp">--°C</strong>
+        </div>
+        <button class="pill-stat pill-btn" id="tb-casa-pill" data-view="multistb" title="Lihat Multi-STB & Bridge CasaOS">
+          <span class="dot dot-muted" id="tb-casa-dot"></span>
+          <span id="tb-casa-txt">CasaOS STB 1</span>
+        </button>
+      </div>
+
+      <div class="topbar-right">
+        <div class="clock-box desktop-only">
+          <strong id="tb-clock">--:--</strong>
+          <span class="clock-tz">WIB</span>
+        </div>
+        <button id="btn-privacy-toggle" class="icon-btn privacy-btn" title="Mode Screenshot Aman (Sembunyikan/Tampilkan IP)">
+          <svg viewBox="0 0 24 24" class="ico" id="ico-eye"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19M1 1l22 22"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/></svg>
+        </button>
+        <button id="btn-ambient" class="icon-btn desktop-only" title="Mode Layar Monitor (Ambient TV)">
+          <svg viewBox="0 0 24 24" class="ico"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8M12 18v3"/></svg>
+        </button>
+        <button id="btn-alert-bell" class="icon-btn" title="Notifikasi & Riwayat Mati STB" data-view="alerts">
+          <svg viewBox="0 0 24 24" class="ico"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          <span id="alert-badge" class="badge hidden">0</span>
+        </button>
+        <button id="btn-eco-toggle" class="icon-btn eco-btn" title="Mode Hemat RAM (Eco)">
+          <svg viewBox="0 0 24 24" class="ico"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10ZM2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg>
+        </button>
+        <button class="icon-btn desktop-only" title="Tema & Wallpaper" data-view="wallpaper">
+          <svg viewBox="0 0 24 24" class="ico"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+        </button>
+        <button id="btn-logout" class="icon-btn" title="Keluar">
+          <svg viewBox="0 0 24 24" class="ico"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Downtime Warning Banner -->
+    <div id="downtime-banner" class="downtime-banner glass hidden">
+      <div class="dt-banner-text">
+        <strong id="dt-banner-title">⚠️ Peringatan: STB sempat mati</strong>
+        <span id="dt-banner-msg"></span>
+      </div>
+      <div class="dt-banner-actions">
+        <button class="btn btn-sm btn-ghost" data-view="alerts">Detail</button>
+        <button id="btn-banner-read" class="btn btn-sm btn-primary">Tandai Dibaca</button>
+      </div>
+    </div>
+
+    <!-- Main Scrollable Viewport (Isolated Scroll!) -->
+    <main class="workspace" id="workspace">
+
+      <!-- HOME VIEW (Aligned to Mockup!) -->
+      <section id="view-home" class="view active">
+        <div class="hero-strip">
+          <div class="hero-clock-block">
+            <div id="hero-clock" class="hero-clock">--:--</div>
+            <div class="hero-meta">
+              <span id="hero-date">Memuat tanggal WIB...</span> • <span id="hero-model">Mendeteksi board...</span> • Uptime: <strong id="hero-uptime">--</strong>
+            </div>
+            <div class="hero-greet-row">
+              <h2 class="hero-title">Selamat Datang di <span id="hero-os-name">Geoferdzx OS</span></h2>
+              <span class="chip chip-warn hidden" id="chip-default-pw" data-view="settings">⚠️ Ganti Password Default</span>
+              <span class="chip chip-warn hidden" id="chip-trunk">⚠️ Armbian Trunk</span>
+              <span class="chip chip-priv hidden" id="chip-privacy-active">🔒 Mode Privasi IP Aktif</span>
+            </div>
+          </div>
+
+          <div class="hero-search-wrap">
+            <div class="search-pill glass">
+              <svg viewBox="0 0 24 24" class="ico search-ico"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+              <input id="home-search" type="search" placeholder="Cari aplikasi, skrip, atau perintah..." autocomplete="off" />
+            </div>
+            <div id="home-search-results" class="search-dropdown glass hidden"></div>
+          </div>
+        </div>
+
+        <!-- 4 Uniform Accurate Stat Cards -->
+        <div class="grid-4">
+          <article class="card glass stat-card">
+            <div class="card-head">
+              <span class="card-label">CPU Akurat</span>
+              <span class="card-tag" id="cpu-freq">-- MHz</span>
+            </div>
+            <div class="stat-main-row">
+              <div>
+                <strong id="cpu-pct" class="stat-big">0%</strong>
+                <div class="stat-sub" id="cpu-temp-cores">--°C • 0 core</div>
+              </div>
+              <canvas id="chart-cpu" class="sparkline-side" width="120" height="44"></canvas>
+            </div>
+            <div class="meter"><div id="cpu-bar" class="meter-fill"></div></div>
+            <div class="card-foot">
+              <span id="cpu-load">Load: --</span>
+              <span id="cpu-io">IO 0%</span>
+            </div>
+          </article>
+
+          <article class="card glass stat-card">
+            <div class="card-head">
+              <span class="card-label">RAM Fisik</span>
+              <span class="card-tag" id="ram-avail-tag">Tersedia --</span>
+            </div>
+            <div class="stat-main-row">
+              <div>
+                <strong id="ram-pct" class="stat-big">0%</strong>
+                <div class="stat-sub" id="ram-used">-- / --</div>
+              </div>
+              <canvas id="chart-ram" class="sparkline-side" width="120" height="44"></canvas>
+            </div>
+            <div class="meter"><div id="ram-bar" class="meter-fill meter-violet"></div></div>
+            <div class="card-foot">
+              <span id="ram-cache">Cache: --</span>
+              <span id="ram-free">Free: --</span>
+            </div>
+          </article>
+
+          <article class="card glass stat-card">
+            <div class="card-head">
+              <span class="card-label">ZRAM / Swap</span>
+              <span class="card-tag" id="zram-ratio-tag">Rasio --</span>
+            </div>
+            <div class="stat-main-row">
+              <div>
+                <strong id="swap-pct" class="stat-big">0%</strong>
+                <div class="stat-sub" id="swap-used">-- / --</div>
+              </div>
+              <canvas id="chart-swap" class="sparkline-side" width="120" height="44"></canvas>
+            </div>
+            <div class="meter"><div id="swap-bar" class="meter-fill meter-fuchsia"></div></div>
+            <div class="card-foot">
+              <span id="zram-mem">RAM: --</span>
+              <span id="zram-orig">Asli: --</span>
+            </div>
+          </article>
+
+          <article class="card glass stat-card">
+            <div class="card-head">
+              <span class="card-label">Disk & Jaringan</span>
+              <span class="card-tag" id="net-speed-tag">↓0 ↑0 KB/s</span>
+            </div>
+            <div class="stat-main-row">
+              <div>
+                <strong id="disk-pct" class="stat-big">0%</strong>
+                <div class="stat-sub" id="disk-used">-- / --</div>
+              </div>
+              <canvas id="chart-net" class="sparkline-side" width="120" height="44"></canvas>
+            </div>
+            <div class="meter"><div id="disk-bar" class="meter-fill"></div></div>
+            <div class="card-foot">
+              <span id="disk-avail-lbl">Sisa --</span>
+              <span id="boot-short-lbl">Boot OK</span>
+            </div>
+          </article>
+        </div>
+
+        <!-- Two-Column Main Area: Aplikasi & Pintasan + Kesehatan & Jaringan -->
+        <div class="grid-2-wide">
+          <article class="card glass">
+            <div class="card-head">
+              <h3>Aplikasi & Pintasan</h3>
+              <div class="head-actions">
+                <button class="btn btn-xs btn-ghost" id="btn-add-shortcut">+ Tambah</button>
+                <button class="btn btn-xs btn-primary" data-view="store">App Store</button>
+              </div>
+            </div>
+            <div id="home-apps-grid" class="app-tile-grid"></div>
+          </article>
+
+          <article class="card glass">
+            <div class="card-head">
+              <h3>Kesehatan & Jaringan</h3>
+              <button class="btn btn-xs btn-ghost" id="btn-refresh-health-home">↻ Cek Sistem</button>
+            </div>
+            <div id="home-health-list" class="health-list">
+              <p class="muted">Memeriksa kesehatan sistem...</p>
+            </div>
+          </article>
+        </div>
+
+        <!-- Multi-STB Quick Strip + Docker Snapshot -->
+        <div class="grid-2">
+          <article class="card glass">
+            <div class="card-head">
+              <h3>Ringkasan 2 STB (Multi-Node)</h3>
+              <button class="btn btn-xs btn-ghost" data-view="multistb">Buka Panel 2 STB</button>
+            </div>
+            <div id="home-multistb-mini" class="casa-mini-box">
+              <p class="muted">Memuat status STB 1 & STB 2...</p>
+            </div>
+          </article>
+          <article class="card glass">
+            <div class="card-head">
+              <h3>Container Docker Lokal</h3>
+              <button class="btn btn-xs btn-ghost" data-view="docker">Kelola Semua</button>
+            </div>
+            <div id="home-docker-list" class="docker-compact-list">
+              <p class="muted">Memeriksa Docker...</p>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- MULTI-STB VIEW (STB 2 Local + STB 1 CasaOS side by side!) -->
+      <section id="view-multistb" class="view">
+        <div class="section-head">
+          <div>
+            <h2>Panel Multi-STB (STB 2 + STB 1 CasaOS)</h2>
+            <p class="muted">Pantau dua STB sekaligus dari satu layar. IP otomatis disamarkan saat Mode Privasi aktif.</p>
+          </div>
+          <div class="term-actions">
+            <button class="btn btn-xs btn-ghost" id="btn-check-emperlink">Cek EMPER LINK</button>
+            <button class="btn btn-xs btn-primary" id="btn-refresh-nodes">Refresh 2 STB</button>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <article class="card glass node-card">
+            <div class="card-head">
+              <div>
+                <h3 id="n2-title">STB 2 • ZTE B860H</h3>
+                <small class="muted">Geoferdzx OS (Perangkat Ini)</small>
+              </div>
+              <span class="pill-ok">ONLINE</span>
+            </div>
+            <div id="node-stb2-body" class="node-body"></div>
+          </article>
+
+          <article class="card glass node-card">
+            <div class="card-head">
+              <div>
+                <h3 id="n1-title">STB 1 • HG680P (CasaOS)</h3>
+                <small class="muted">Server Bot • Label: <span class="badge-prod">PRODUKSI</span></small>
+              </div>
+              <span id="n1-status-badge" class="pill-off">CEK...</span>
+            </div>
+            <div id="node-stb1-body" class="node-body"></div>
+          </article>
+        </div>
+
+        <div class="grid-2">
+          <article class="card glass">
+            <div class="card-head"><h3>Cek Operasional EMPER LINK</h3><button class="btn btn-xs btn-ghost" id="btn-poll-check">Cek Poll WA</button></div>
+            <div id="emperlink-status-box" class="casa-status-stack"></div>
+          </article>
+
+          <article class="card glass">
+            <div class="card-head"><h3>Konfigurasi Agen STB 1 (Tanpa Docker)</h3><button class="btn btn-xs btn-ghost" id="btn-show-agent-guide">Panduan Pasang</button></div>
+            <form id="stb1-agent-form" class="form-stack">
+              <label class="check-row">
+                <input id="ag-enabled" type="checkbox" />
+                <span>Aktifkan pembacaan metrik STB 1 (via <code>stb1-metrics-agent.py</code>)</span>
+              </label>
+              <label class="field">
+                <span>URL Agen STB 1 (disarankan IP Tailscale)</span>
+                <input id="ag-url" type="url" placeholder="http://100.112.247.3:8810" />
+              </label>
+              <label class="field">
+                <span>Token Bearer Agen (rahasia)</span>
+                <input id="ag-token" type="password" placeholder="Biarkan kosong jika tetap" />
+              </label>
+              <label class="field">
+                <span>Link Shortcut Spreadsheet DATA SN (opsional)</span>
+                <input id="ag-sheets" type="url" placeholder="https://docs.google.com/spreadsheets/..." />
+              </label>
+              <button type="submit" class="btn btn-primary btn-sm">Simpan Konfigurasi STB 1</button>
+            </form>
+          </article>
+        </div>
+      </section>
+
+      <!-- TAILSCALE VIEW (Auto-Install + Peers + Watchdog) -->
+      <section id="view-tailscale" class="view">
+        <div class="section-head">
+          <div>
+            <h2>Tailscale VPN (Auto-Install & Watchdog)</h2>
+            <p class="muted">Jaringan privat terenkripsi STB 2 ↔ STB 1 tanpa port-forward router.</p>
+          </div>
+          <button class="btn btn-xs btn-primary" id="btn-ts-refresh">Refresh Status</button>
+        </div>
+
+        <div class="grid-2">
+          <article class="card glass">
+            <div class="card-head">
+              <h3>Status Koneksi Tailscale</h3>
+              <span id="ts-badge" class="card-tag">MEMERIKSA</span>
+            </div>
+            <div id="ts-ip-row" class="ip-reveal-box">
+              <div>
+                <small class="muted">IP Tailscale STB 2</small>
+                <div class="ip-val-row">
+                  <strong id="ts-ip-val" class="mono-ip">--</strong>
+                  <button class="icon-btn-xs" id="btn-ts-eye" title="Lihat/Sembunyikan IP">👁</button>
+                  <button class="btn btn-xs btn-ghost" id="btn-ts-copy">Salin</button>
+                </div>
+              </div>
+              <div class="ts-ver-box"><small class="muted">Versi</small><strong id="ts-ver-val">-</strong></div>
+            </div>
+
+            <div class="ts-btn-row">
+              <button class="btn btn-sm btn-primary" id="btn-ts-up">Sambung / Login</button>
+              <button class="btn btn-sm btn-ghost" id="btn-ts-authkey">Auth Key</button>
+              <button class="btn btn-sm btn-ghost" id="btn-ts-restart">Restart</button>
+              <button class="btn btn-sm btn-ghost" id="btn-ts-down">Putus</button>
+              <button class="btn btn-sm btn-danger" id="btn-ts-logout">Logout</button>
+              <button class="btn btn-sm btn-warn hidden" id="btn-ts-install">Install Tailscale</button>
+            </div>
+
+            <div id="ts-auth-box" class="callout-box hidden"></div>
+
+            <div class="switch-row">
+              <div>
+                <strong>Auto-Reconnect Watchdog</strong>
+                <div class="muted">Cek ping router & sambung ulang Tailscale otomatis tiap 2 menit</div>
+              </div>
+              <label class="toggle-switch">
+                <input id="ts-watchdog-chk" type="checkbox" />
+                <span class="toggle-slider"></span>
+              </label>
+            </div>
+          </article>
+
+          <article class="card glass">
+            <div class="card-head">
+              <h3>Daftar Perangkat (Peers)</h3>
+              <span id="ts-peer-count" class="card-tag">0 perangkat</span>
+            </div>
+            <div id="ts-peers-list" class="peers-list">
+              <p class="muted">Memuat daftar perangkat Tailscale...</p>
+            </div>
+            <div id="ts-ping-output" class="log-pre-mini hidden"></div>
+          </article>
+        </div>
+      </section>
+
+      <!-- SCRIPT HUB VIEW -->
+      <section id="view-scripts" class="view">
+        <div class="section-head">
+          <div>
+            <h2>Script Hub (Alat Bantu STB)</h2>
+            <p class="muted">Setiap skrip punya label <strong>READ-ONLY</strong> (aman) atau <strong>UBAH SISTEM</strong> dan bisa dilihat isinya sebelum dijalankan.</p>
+          </div>
+          <div id="script-filters" class="filter-pills">
+            <button class="fp-btn active" data-sf="all">Semua</button>
+            <button class="fp-btn" data-sf="Aman">Aman</button>
+            <button class="fp-btn" data-sf="Sistem">Sistem</button>
+            <button class="fp-btn" data-sf="Jaringan">Jaringan</button>
+            <button class="fp-btn" data-sf="STB 1">STB 1</button>
+          </div>
+        </div>
+        <div id="scripts-grid" class="store-grid"></div>
+      </section>
+
+      <!-- MONITOR VIEW -->
+      <section id="view-monitor" class="view">
+        <div class="section-head">
+          <div>
+            <h2>Monitor Akurat CPU, RAM, ZRAM & Jaringan</h2>
+            <p class="muted">Langsung dari kernel Linux <code>/proc/stat</code> (delta real-time), <code>/proc/meminfo</code>, dan <code>zram0</code> — cocok dengan <code>free -h</code> & <code>htop</code>.</p>
+          </div>
+        </div>
+        <div class="grid-2">
+          <article class="card glass">
+            <div class="card-head"><h3>Riwayat CPU (%)</h3><strong id="mon-cpu-now">0%</strong></div>
+            <canvas id="mon-chart-cpu" class="big-chart" width="560" height="160"></canvas>
+            <div id="cpu-cores-grid" class="cores-grid"></div>
+          </article>
+          <article class="card glass">
+            <div class="card-head"><h3>Riwayat RAM (%) & Suhu (°C)</h3><strong id="mon-ram-now">0%</strong></div>
+            <canvas id="mon-chart-ram" class="big-chart" width="560" height="160"></canvas>
+            <div id="ram-detail-kv" class="kv-table"></div>
+          </article>
+        </div>
+        <div class="grid-2">
+          <article class="card glass">
+            <div class="card-head"><h3>Riwayat Traffic Jaringan (KB/s)</h3><span id="mon-net-now" class="muted">↓0 ↑0</span></div>
+            <canvas id="mon-chart-net" class="big-chart" width="560" height="140"></canvas>
+            <div id="net-ifaces-list" class="kv-table"></div>
+          </article>
+          <article class="card glass">
+            <div class="card-head"><h3>Info Perangkat & Port Aktif</h3><button class="btn btn-xs btn-ghost" id="btn-refresh-ports">Refresh Port</button></div>
+            <div id="sysinfo-kv" class="kv-table"></div>
+            <div class="subhead">Port TCP Terbuka (<code>ss -tlnp</code>)</div>
+            <div id="ports-table" class="table-wrap"></div>
+          </article>
+        </div>
+      </section>
+
+      <!-- APP STORE VIEW -->
+      <section id="view-store" class="view">
+        <div class="section-head">
+          <div>
+            <h2>App Store • Tinggal Install</h2>
+            <p class="muted">Skrip otomatis khusus Armbian STB (lengkap cek disk & batas RAM container).</p>
+          </div>
+          <div class="store-filter">
+            <input id="store-search" type="search" placeholder="Cari aplikasi..." class="input-sm" />
+            <button class="btn btn-xs btn-ghost" id="btn-refresh-apps">Refresh</button>
+          </div>
+        </div>
+        <div id="store-filters" class="filter-pills">
+          <button class="fp-btn active" data-af="all">Semua</button>
+          <button class="fp-btn" data-af="Optimasi STB">Optimasi</button>
+          <button class="fp-btn" data-af="Jaringan">Jaringan</button>
+          <button class="fp-btn" data-af="Container">Container</button>
+          <button class="fp-btn" data-af="Bot & Otomasi">EMPER LINK</button>
+          <button class="fp-btn" data-af="Utilitas">Utilitas</button>
+        </div>
+        <div id="store-disk-guard" class="info-bar glass"></div>
+        <div id="store-grid" class="store-grid"></div>
+      </section>
+
+      <!-- TERMINAL VIEW -->
+      <section id="view-terminal" class="view">
+        <div class="section-head">
+          <div>
+            <h2>Terminal Armbian Interaktif</h2>
+            <p class="muted" id="term-status">Siap terhubung...</p>
+          </div>
+          <div class="term-actions">
+            <button class="btn btn-xs btn-ghost" id="btn-term-mode">Mode: Auto PTY</button>
+            <button class="btn btn-xs btn-primary" id="btn-term-reconnect">Sambung Ulang</button>
+            <button class="btn btn-xs btn-ghost" id="btn-term-clear">Bersihkan</button>
+          </div>
+        </div>
+
+        <div class="term-quick-bar">
+          <button class="q-btn" data-cmd="free -h">free -h</button>
+          <button class="q-btn" data-cmd="df -h / /DATA">df -h</button>
+          <button class="q-btn" data-cmd="docker ps -a">docker ps</button>
+          <button class="q-btn" data-cmd="swapon --show && zramctl">zram</button>
+          <button class="q-btn" data-cmd="tailscale status">tailscale</button>
+          <button class="q-btn" data-cmd="date && timedatectl | head -n 4">jam wib</button>
+          <button class="q-btn" data-cmd="ss -tln">ports</button>
+          <button class="q-btn" data-key="ctrlc">Ctrl+C</button>
+          <button class="q-btn" data-key="tab">Tab</button>
+          <button class="q-btn" data-key="up">↑</button>
+          <button class="q-btn" data-key="down">↓</button>
+        </div>
+
+        <div class="term-shell glass">
+          <div id="xterm-container" class="xterm-container"></div>
+          <div id="fallback-term" class="fallback-term hidden">
+            <pre id="fb-output" class="fb-output"></pre>
+            <form id="fb-form" class="fb-form">
+              <span id="fb-prompt" class="fb-prompt">root@stb:#</span>
+              <input id="fb-input" type="text" placeholder="Ketik perintah bash lalu Enter..." autocomplete="off" autocapitalize="off" spellcheck="false" />
+              <button type="submit" class="btn btn-xs btn-primary">Kirim</button>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- DOCKER VIEW -->
+      <section id="view-docker" class="view">
+        <div class="section-head">
+          <div>
+            <h2>Manajer Container Docker (Lokal STB 2)</h2>
+            <p class="muted">Kontrol start, stop, restart, dan cek log container tanpa SSH.</p>
+          </div>
+          <button class="btn btn-xs btn-primary" id="btn-refresh-docker">Refresh Docker</button>
+        </div>
+        <div id="docker-list" class="docker-grid"></div>
+      </section>
+
+      <!-- CASAOS BRIDGE VIEW -->
+      <section id="view-casaos" class="view">
+        <div class="section-head">
+          <div>
+            <h2>Bridge & Integrasi CasaOS</h2>
+            <p class="muted">Hubungkan Geoferdzx (STB 2) ke CasaOS STB 1 (HG680P) maupun CasaOS lokal di port 80.</p>
+          </div>
+          <button class="btn btn-xs btn-primary" id="btn-refresh-casa">Cek Koneksi</button>
+        </div>
+        <div class="grid-2">
+          <article class="card glass">
+            <h3>Status Koneksi Live</h3>
+            <div id="casa-status-cards" class="casa-status-stack"></div>
+          </article>
+          <article class="card glass">
+            <h3>Pengaturan Alamat CasaOS & Layanan</h3>
+            <form id="casa-form" class="form-stack">
+              <label class="field"><span>Label Peer CasaOS</span><input id="casa-label" type="text" placeholder="CasaOS STB 1 (HG680P)" /></label>
+              <label class="field"><span>URL Utama CasaOS (Tailscale disarankan)</span><input id="casa-url" type="url" placeholder="http://100.112.247.3" /></label>
+              <label class="field"><span>URL Cadangan LAN (opsional)</span><input id="casa-lan" type="url" placeholder="http://192.168.100.86" /></label>
+              <label class="field"><span>URL n8n (/healthz)</span><input id="casa-n8n" type="url" placeholder="http://100.112.247.3:5678" /></label>
+              <label class="field"><span>URL OpenWA API</span><input id="casa-openwa" type="url" placeholder="http://100.112.247.3:2785" /></label>
+              <label class="check-row"><input id="casa-monitor-peer" type="checkbox" /><span>Catat & kirim notifikasi jika CasaOS STB 1 mati / kembali online</span></label>
+              <button type="submit" class="btn btn-primary">Simpan Bridge CasaOS</button>
+            </form>
+          </article>
+        </div>
+      </section>
+
+      <!-- FILES & BACKUP VIEW -->
+      <section id="view-files" class="view">
+        <div class="section-head">
+          <div>
+            <h2>File Manager & Backup</h2>
+            <p class="muted" id="files-root-info">Memuat lokasi penyimpanan...</p>
+          </div>
+          <div class="term-actions">
+            <button class="btn btn-xs btn-ghost" id="btn-files-mkdir">+ Folder</button>
+            <label class="btn btn-xs btn-ghost file-btn">Upload<input id="files-upload-input" type="file" hidden /></label>
+            <button class="btn btn-xs btn-primary" id="btn-backup-now">Backup 1-Klik</button>
+          </div>
+        </div>
+        <div class="card glass">
+          <div class="breadcrumb" id="files-breadcrumb"></div>
+          <div id="files-list" class="files-list"></div>
+        </div>
+        <div class="card glass">
+          <div class="card-head"><h3>Arsip Backup (.tar.gz)</h3><button class="btn btn-xs btn-ghost" id="btn-refresh-backups">Refresh</button></div>
+          <div id="backups-list" class="files-list"></div>
+        </div>
+      </section>
+
+      <!-- ALERTS / DOWNTIME TRACKER VIEW -->
+      <section id="view-alerts" class="view">
+        <div class="section-head">
+          <div>
+            <h2>Peringatan Mati STB & Notifikasi Downtime</h2>
+            <p class="muted">Perkiraan jam mati (heartbeat WIB), Mati Lampu vs Restart Normal, durasi padam, & alert otomatis.</p>
+          </div>
+          <div class="term-actions">
+            <button class="btn btn-xs btn-ghost" id="btn-alerts-read">Tandai Dibaca</button>
+            <button class="btn btn-xs btn-ghost" id="btn-alerts-clear">Bersihkan Log</button>
+          </div>
+        </div>
+        <div class="grid-2">
+          <article class="card glass">
+            <div class="card-head"><h3>Riwayat Kejadian Mati / Offline</h3><span id="hb-status-chip" class="card-tag">Heartbeat aktif</span></div>
+            <div id="alerts-list" class="alerts-list"></div>
+          </article>
+          <article class="card glass">
+            <div class="card-head"><h3>Pengaturan Notifikasi</h3><button class="btn btn-xs btn-ghost" id="btn-alerts-test">Tes Kirim</button></div>
+            <form id="alerts-form" class="form-stack">
+              <div class="grid-2-tight">
+                <label class="field"><span>Interval Heartbeat (dtk)</span><input id="al-interval" type="number" min="10" max="300" /></label>
+                <label class="field"><span>Minimal Jeda Tercatat (dtk)</span><input id="al-min-down" type="number" min="20" max="3600" /></label>
+              </div>
+              <label class="check-row"><input id="al-browser" type="checkbox" /><span>Notifikasi Pop-up Browser (desktop/HP)</span></label>
+              <div class="divider-title">WhatsApp via OpenWA API</div>
+              <label class="check-row"><input id="al-openwa-en" type="checkbox" /><span>Aktifkan Alert WhatsApp</span></label>
+              <label class="field"><span>URL OpenWA</span><input id="al-openwa-url" type="url" placeholder="http://100.112.247.3:2785" /></label>
+              <div class="grid-2-tight">
+                <label class="field"><span>Nomor / Chat ID WA</span><input id="al-openwa-chat" type="text" placeholder="62812xxxx" /></label>
+                <label class="field"><span>API Key (opsional)</span><input id="al-openwa-key" type="password" placeholder="Kosongkan jika tetap" /></label>
+              </div>
+              <div class="divider-title">Telegram Bot</div>
+              <label class="check-row"><input id="al-tg-en" type="checkbox" /><span>Aktifkan Alert Telegram</span></label>
+              <div class="grid-2-tight">
+                <label class="field"><span>Bot Token</span><input id="al-tg-token" type="password" placeholder="Kosongkan jika tetap" /></label>
+                <label class="field"><span>Chat ID</span><input id="al-tg-chat" type="text" placeholder="123456789" /></label>
+              </div>
+              <div class="divider-title">Webhook Kustom (misal n8n STB 1)</div>
+              <label class="check-row"><input id="al-wh-en" type="checkbox" /><span>Aktifkan Alert Webhook</span></label>
+              <label class="field"><span>URL Webhook</span><input id="al-wh-url" type="url" placeholder="http://100.112.247.3:5678/webhook/..." /></label>
+              <button type="submit" class="btn btn-primary">Simpan Pengaturan Notifikasi</button>
+            </form>
+            <div id="al-test-result" class="muted tiny-gap"></div>
+          </article>
+        </div>
+      </section>
+
+      <!-- WALLPAPER & THEME VIEW (NO URL box! Auto-Compress Upload + 6 Presets + Accents + Transparansi!) -->
+      <section id="view-wallpaper" class="view">
+        <div class="section-head">
+          <div>
+            <h2>Tema & Wallpaper (Aktif di Semua Layar)</h2>
+            <p class="muted">Foto upload otomatis dikompres di browser (≤1600px) agar irit ruang disk STB 2.</p>
+          </div>
+          <label class="btn btn-sm btn-primary file-btn">↑ Upload & Auto-Kompres<input id="wp-upload-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden /></label>
+        </div>
+
+        <div class="card glass">
+          <h3>Wallpaper Bawaan (6 Tema Offline)</h3>
+          <div id="wp-presets-grid" class="wp-grid"></div>
+          <h3 class="mt-16">Wallpaper Upload Kamu</h3>
+          <div id="wp-uploads-grid" class="wp-grid"></div>
+        </div>
+
+        <div class="grid-2">
+          <article class="card glass">
+            <h3>Efek Kaca & Latar</h3>
+            <label class="field">
+              <span>Blur Latar: <strong id="wp-blur-val">6px</strong></span>
+              <input id="wp-blur-range" type="range" min="0" max="24" value="6" />
+            </label>
+            <label class="field">
+              <span>Gelap Overlay: <strong id="wp-dim-val">24%</strong></span>
+              <input id="wp-dim-range" type="range" min="0" max="80" value="24" />
+            </label>
+            <label class="field">
+              <span>Transparansi Kartu (kepekatan): <strong id="wp-op-val">72%</strong></span>
+              <input id="wp-op-range" type="range" min="40" max="95" value="72" />
+            </label>
+            <button id="btn-wp-save-fx" class="btn btn-primary btn-sm">Simpan Efek</button>
+          </article>
+
+          <article class="card glass">
+            <h3>Warna Aksen OS</h3>
+            <p class="muted">Pilih warna sorotan tombol, grafik, dan dock aktif.</p>
+            <div class="accent-grid" id="accent-grid">
+              <button class="accent-chip" data-accent="purple"><span class="sw sw-purple"></span>Obsidian Ungu</button>
+              <button class="accent-chip" data-accent="cyan"><span class="sw sw-cyan"></span>Cyber Cyan</button>
+              <button class="accent-chip" data-accent="emerald"><span class="sw sw-emerald"></span>Emerald Dark</button>
+              <button class="accent-chip" data-accent="rose"><span class="sw sw-rose"></span>Crimson Rose</button>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- SETTINGS VIEW -->
+      <section id="view-settings" class="view">
+        <div class="section-head">
+          <div>
+            <h2>Pengaturan Sistem, Privasi & Update</h2>
+            <p class="muted">Identitas STB, Mode Screenshot Aman, cek update GitHub, dan kontrol daya bersih.</p>
+          </div>
+        </div>
+        <div class="grid-2">
+          <article class="card glass">
+            <h3>Identitas, Mode Eco & Privasi IP</h3>
+            <form id="device-form" class="form-stack">
+              <label class="field"><span>Nama OS</span><input id="set-os-label" type="text" placeholder="Geoferdzx OS" /></label>
+              <label class="field"><span>Nama Perangkat</span><input id="set-device-name" type="text" placeholder="STB 2 • Armbian" /></label>
+              <label class="check-row"><input id="set-eco-mode" type="checkbox" checked /><span>Mode Hemat RAM / Eco (5s poll, tanpa blur GPU kartu, jeda saat tab tertutup)</span></label>
+              <label class="check-row"><input id="set-priv-mode" type="checkbox" checked /><span>Sembunyikan IP Tailscale secara default (Mode Screenshot Aman)</span></label>
+              <label class="check-row"><input id="set-priv-lan" type="checkbox" checked /><span>Ikut samarkan IP LAN (192.168.•••.•••) saat mode privasi aktif</span></label>
+              <label class="field"><span>Auto-Hide IP setelah dibuka (detik, 0 = manual)</span><input id="set-priv-hide" type="number" min="0" max="300" /></label>
+              <button type="submit" class="btn btn-primary">Simpan Pengaturan</button>
+            </form>
+          </article>
+
+          <article class="card glass">
+            <h3>Ganti Username & Password Admin</h3>
+            <form id="pw-form" class="form-stack">
+              <label class="field"><span>Username Baru (opsional)</span><input id="pw-user" type="text" placeholder="admin" /></label>
+              <label class="field"><span>Password Lama</span><input id="pw-old" type="password" required /></label>
+              <label class="field"><span>Password Baru (min 6 karakter)</span><input id="pw-new" type="password" minlength="6" required /></label>
+              <button type="submit" class="btn btn-primary">Perbarui Password</button>
+            </form>
+          </article>
+        </div>
+
+        <div class="grid-2">
+          <article class="card glass">
+            <div class="card-head"><h3>Update dari GitHub</h3><span class="card-tag" id="ver-current-tag">v1.2.0</span></div>
+            <label class="field">
+              <span>Repository GitHub</span>
+              <input id="set-gh-repo" type="url" placeholder="https://github.com/godenmas7/geoferdxcos" />
+            </label>
+            <div class="ts-btn-row">
+              <button id="btn-check-update" class="btn btn-sm btn-ghost">Cek Update</button>
+              <button id="btn-apply-update" class="btn btn-sm btn-primary hidden">Update Sekarang</button>
+            </div>
+            <div id="update-status-msg" class="muted"></div>
+          </article>
+
+          <article class="card glass">
+            <h3>Kontrol Daya Bersih</h3>
+            <p class="muted">Menandai heartbeat sebagai <em>shutdown bersih</em> sehingga tidak salah dikira mati lampu.</p>
+            <div class="power-row">
+              <button id="btn-reboot" class="btn btn-warn">Reboot STB</button>
+              <button id="btn-poweroff" class="btn btn-danger">Matikan STB (Poweroff)</button>
+            </div>
+          </article>
+        </div>
+      </section>
+    </main>
+
+    <!-- Desktop Floating Icon Dock -->
+    <nav class="dock glass desktop-only" aria-label="Dock Aplikasi">
+      <button class="dock-item active" data-view="home" title="Home"><svg viewBox="0 0 24 24" class="ico"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg><span>Home</span></button>
+      <button class="dock-item" data-view="multistb" title="Panel 2 STB"><svg viewBox="0 0 24 24" class="ico"><rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><circle cx="6" cy="6.5" r="1"/><circle cx="6" cy="17.5" r="1"/></svg><span>2 STB</span></button>
+      <button class="dock-item" data-view="tailscale" title="Tailscale VPN"><svg viewBox="0 0 24 24" class="ico"><circle cx="6" cy="6" r="2"/><circle cx="12" cy="6" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="6" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="18" cy="12" r="2"/><circle cx="12" cy="18" r="2"/></svg><span>Tailscale</span></button>
+      <button class="dock-item" data-view="monitor" title="Monitor CPU/RAM"><svg viewBox="0 0 24 24" class="ico"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span>Monitor</span></button>
+      <button class="dock-item" data-view="store" title="App Store"><svg viewBox="0 0 24 24" class="ico"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4zM3 6h18"/></svg><span>Install</span></button>
+      <button class="dock-item" data-view="scripts" title="Script Hub"><svg viewBox="0 0 24 24" class="ico"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></svg><span>Skrip</span></button>
+      <button class="dock-item" data-view="terminal" title="Terminal"><svg viewBox="0 0 24 24" class="ico"><path d="m4 17 6-6-6-6M12 19h8"/></svg><span>Terminal</span></button>
+      <button class="dock-item" data-view="docker" title="Docker"><svg viewBox="0 0 24 24" class="ico"><rect x="3" y="10" width="5" height="5" rx="1"/><rect x="9.5" y="10" width="5" height="5" rx="1"/><rect x="9.5" y="4" width="5" height="5" rx="1"/><path d="M2 16h20l-2 4H5z"/></svg><span>Docker</span></button>
+      <button class="dock-item" data-view="files" title="Files & Backup"><svg viewBox="0 0 24 24" class="ico"><path d="M3 6a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>Files</span></button>
+      <button class="dock-item" data-view="alerts" title="Log Mati STB"><svg viewBox="0 0 24 24" class="ico"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 0 1-3.46 0"/></svg><span>Alert</span></button>
+      <button class="dock-item" data-view="wallpaper" title="Tema & Wallpaper"><svg viewBox="0 0 24 24" class="ico"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg><span>Tema</span></button>
+      <button class="dock-item" data-view="settings" title="Setelan"><svg viewBox="0 0 24 24" class="ico"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span>Setelan</span></button>
+    </nav>
+
+    <!-- Mobile Bottom Navigation -->
+    <nav class="mobile-nav glass mobile-only" aria-label="Menu HP">
+      <button class="mnav-item active" data-view="home"><svg viewBox="0 0 24 24" class="ico"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg><span>Home</span></button>
+      <button class="mnav-item" data-view="monitor"><svg viewBox="0 0 24 24" class="ico"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span>Stats</span></button>
+      <button class="mnav-item" data-view="store"><svg viewBox="0 0 24 24" class="ico"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4zM3 6h18"/></svg><span>Install</span></button>
+      <button class="mnav-item" data-view="terminal"><svg viewBox="0 0 24 24" class="ico"><path d="m4 17 6-6-6-6M12 19h8"/></svg><span>SSH</span></button>
+      <button class="mnav-item" id="btn-mobile-more"><svg viewBox="0 0 24 24" class="ico"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg><span>Lainnya</span></button>
+    </nav>
+
+    <!-- Mobile More Drawer -->
+    <div id="mobile-drawer" class="drawer hidden">
+      <div class="drawer-sheet glass">
+        <div class="drawer-head"><strong>Menu Geoferdzx</strong><button id="btn-drawer-close" class="icon-btn">✕</button></div>
+        <div class="drawer-grid">
+          <button class="drawer-tile" data-view="multistb">🖥️ 2 STB (Multi)</button>
+          <button class="drawer-tile" data-view="tailscale">🛡️ Tailscale VPN</button>
+          <button class="drawer-tile" data-view="scripts">📜 Script Hub</button>
+          <button class="drawer-tile" data-view="docker">🐳 Docker Lokal</button>
+          <button class="drawer-tile" data-view="casaos">🧩 Bridge CasaOS</button>
+          <button class="drawer-tile" data-view="files">📁 Files & Backup</button>
+          <button class="drawer-tile" data-view="alerts">🔔 Alert Mati STB</button>
+          <button class="drawer-tile" data-view="wallpaper">🎨 Tema & Wallpaper</button>
+          <button class="drawer-tile" data-view="settings">⚙️ Setelan</button>
+          <button class="drawer-tile" id="btn-mobile-ambient">📺 Mode TV</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL -->
+  <div id="modal-backdrop" class="modal-backdrop hidden">
+    <div class="modal-box glass">
+      <div class="modal-head"><h3 id="modal-title">Info</h3><button id="modal-close" class="icon-btn">✕</button></div>
+      <div id="modal-body" class="modal-body"></div>
+      <div id="modal-foot" class="modal-foot"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.js" crossorigin="anonymous" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.js" crossorigin="anonymous" defer></script>
+  <script src="/app.js" defer></script>
+</body>
+</html>

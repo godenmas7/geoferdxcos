@@ -1,0 +1,17 @@
+{
+  "name": "Geoferdzx OS",
+  "short_name": "Geoferdzx",
+  "description": "Web OS Panel ringan Multi-STB untuk Armbian (STB 2 + Bridge CasaOS STB 1)",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#07050c",
+  "theme_color": "#7c3aed",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

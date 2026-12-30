@@ -1,0 +1,101 @@
+[
+  {
+    "id": "health-audit-readonly",
+    "filename": "health-audit-readonly.sh",
+    "title": "Audit Kesehatan STB Lengkap",
+    "category": "Aman",
+    "risk": "read-only",
+    "description": "Rekap waktu WIB, RAM, ZRAM, suhu CPU, disk / & /DATA (fstab), IP Tailscale, Docker, dan port TCP terbuka.",
+    "run_cmd": "bash {path}"
+  },
+  {
+    "id": "ntp-wib-fix",
+    "filename": "ntp-wib-fix.sh",
+    "title": "Perbaiki Jam WIB & NTP",
+    "category": "Sistem",
+    "risk": "modify",
+    "description": "Set zona Asia/Jakarta, aktifkan systemd-timesyncd, dan fallback HTTP Date jika STB boot di tahun lama (2019).",
+    "run_cmd": "bash {path}"
+  },
+  {
+    "id": "net-tailscale-watchdog",
+    "filename": "net-tailscale-watchdog.sh",
+    "title": "Cek Watchdog Jaringan & Tailscale",
+    "category": "Jaringan",
+    "risk": "modify",
+    "description": "Uji gateway Wi-Fi + status Tailscale sekarang dan otomatis reconnect jika nyangkut setelah mati lampu.",
+    "run_cmd": "bash {path}"
+  },
+  {
+    "id": "net-tailscale-watchdog-install",
+    "filename": "net-tailscale-watchdog.sh",
+    "title": "Pasang Cron Watchdog Tailscale (2 mnt)",
+    "category": "Jaringan",
+    "risk": "modify",
+    "description": "Daftarkan net-tailscale-watchdog.sh ke crontab tiap 2 menit agar Tailscale pulih otomatis tanpa SSH manual.",
+    "run_cmd": "bash {path} --install"
+  },
+  {
+    "id": "data-mount-nofail",
+    "filename": "data-mount-nofail.sh",
+    "title": "Cek & Tambah Opsi nofail /DATA",
+    "category": "Sistem",
+    "risk": "modify",
+    "description": "Backup /etc/fstab lalu tambahkan nofail & device-timeout=15 untuk /DATA supaya STB tetap boot saat HDD telat nyala.",
+    "run_cmd": "bash {path}"
+  },
+  {
+    "id": "repo-check-armbian",
+    "filename": "repo-check-armbian.sh",
+    "title": "Cek Repo APT & Versi Python",
+    "category": "Aman",
+    "risk": "read-only",
+    "description": "Cek versi Debian/Armbian, Python (3.7.3 notice), serta tes akses ke deb.debian.org, archive.debian.org, Armbian & Tailscale.",
+    "run_cmd": "bash {path}"
+  },
+  {
+    "id": "clean-safe-cache",
+    "filename": "clean-safe-cache.sh",
+    "title": "Bersihkan Cache APT & Log Aman",
+    "category": "Sistem",
+    "risk": "modify",
+    "description": "Pangkas cache APT, log journald (>3 hari / 24M), dan file /tmp lama. TIDAK menyentuh Docker (/var/lib/containerd) atau /DATA.",
+    "run_cmd": "bash {path}"
+  },
+  {
+    "id": "backup-config-sync",
+    "filename": "backup-config-sync.sh",
+    "title": "Backup Ringan Config Geoferdzx",
+    "category": "Sistem",
+    "risk": "modify",
+    "description": "Arsipkan settings, log downtime, wallpaper & compose penting (simpan 10 arsip terbaru).",
+    "run_cmd": "bash {path}"
+  },
+  {
+    "id": "check-emperlink-services",
+    "filename": "check-emperlink-services.sh",
+    "title": "Cek Layanan EMPER LINK (STB 1)",
+    "category": "STB 1",
+    "risk": "read-only",
+    "description": "Tes cepat CasaOS (:80), n8n /healthz, command-poll, openwa-api (:2785), Agent STB 1 (:8810), dan Supabase Cloud.",
+    "run_cmd": "bash {path}"
+  },
+  {
+    "id": "geoferdzx-peer-watch",
+    "filename": "geoferdzx-peer-watch.sh",
+    "title": "Skrip Pemantau STB 2 (Cron STB 1)",
+    "category": "STB 1",
+    "risk": "read-only",
+    "description": "Skrip cadangan berbasis cron untuk dipasang di STB 1 supaya tahu seketika saat STB 2 mati lampu.",
+    "run_cmd": "echo 'Salin file scripts/geoferdzx-peer-watch.sh ke STB 1 lalu isi URL & token Telegram/n8n.'"
+  },
+  {
+    "id": "stb1-metrics-agent",
+    "filename": "stb1-metrics-agent.py",
+    "title": "Agen Multi-Node STB 1 (Python Ringan)",
+    "category": "STB 1",
+    "risk": "read-only",
+    "description": "Agen ringan tanpa Docker untuk STB 1 (bind tailscale0 + Bearer token). Menampilkan CPU/RAM/ZRAM/DATA/Docker STB 1 di Multi-STB.",
+    "run_cmd": "echo 'Lihat tab Multi-STB untuk panduan pasang 1-klik stb1-metrics-agent.py di STB 1!'"
+  }
+]
