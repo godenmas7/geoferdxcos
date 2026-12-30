@@ -3,21 +3,21 @@ set -euo pipefail
 INSTALL_DIR="/opt/geoferdzx"
 SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-echo "Memperbarui Geoferdzx OS ke v1.1.0 Mode Hemat RAM (data, wallpaper & log downtime tetap aman)..."
+echo "Memperbarui Geoferdzx OS ke v1.2.0 (data, wallpaper, token & log downtime tetap aman)..."
 if [ -d "$SRC_DIR/.git" ]; then
-  git -C "$SRC_DIR" pull --ff-only
+  git -C "$SRC_DIR" pull --ff-only || true
 fi
 if [ "$SRC_DIR" != "$INSTALL_DIR" ]; then
   cp -rf "$SRC_DIR/server" "$INSTALL_DIR/"
   cp -rf "$SRC_DIR/web" "$INSTALL_DIR/"
   cp -rf "$SRC_DIR/scripts" "$INSTALL_DIR/"
+  cp -f "$SRC_DIR/VERSION" "$SRC_DIR/README.md" "$INSTALL_DIR/" 2>/dev/null || true
 fi
-chmod +x "$INSTALL_DIR/server/geoferdzx_server.py" "$INSTALL_DIR/scripts/"*.sh 2>/dev/null || true
+chmod +x "$INSTALL_DIR/server/geoferdzx_server.py" "$INSTALL_DIR/scripts/"*.sh "$INSTALL_DIR/scripts/"*.py 2>/dev/null || true
 
-# Perbarui unit systemd agar flag hemat RAM (-S -B + MALLOC_ARENA_MAX=1) langsung aktif
 cat > /etc/systemd/system/geoferdzx.service <<EOF
 [Unit]
-Description=Geoferdzx OS — Web OS Panel untuk Armbian STB (Mode Hemat RAM)
+Description=Geoferdzx OS v1.2.0 — Web OS Panel Multi-STB (Mode Hemat RAM)
 After=network-online.target time-sync.target
 Wants=network-online.target
 
@@ -41,4 +41,4 @@ EOF
 
 systemctl daemon-reload
 systemctl restart geoferdzx.service
-echo "Selesai! Cek pemakaian RAM: systemctl status geoferdzx --no-pager"
+echo "Selesai! Cek: systemctl status geoferdzx --no-pager"

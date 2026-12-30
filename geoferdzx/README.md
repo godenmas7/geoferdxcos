@@ -1,117 +1,71 @@
-# Geoferdzx OS
+# Geoferdzx OS v1.2.0
 
-**Web OS Panel ringan bergaya hitam-ungu (*obsidian dark*) untuk Armbian STB (ZTE B860H & perangkat `aarch64`), terinspirasi CasaOS.**
+**Web OS Panel ringan Multi-STB (*obsidian glassmorphism*) untuk Armbian STB (ZTE B860H, FiberHome HG680P & `aarch64`), terinspirasi CasaOS.**
 
-Geoferdzx berjalan **langsung di atas Armbian menggunakan Python 3 stdlib murni** — tanpa `node_modules`, tanpa `pip install`, tanpa menarik image Docker baru (hemat RAM ±21–26 MiB RSS, Mode Hemat RAM default aktif dan hemat ruang disk). Port default **`8800`**, sehingga **aman berdampingan dengan CasaOS (`:80`)**.
-
----
-
-## Fitur Utama
-
-- **Tampilan Hitam + Ungu Glassmorphism & Responsif Desktop/HP:** Ada dock ala macOS/CasaOS di layar desktop, bottom bar 5 tab + drawer di HP, dan siap di-*Add to Home Screen* (PWA).
-- **Atur Wallpaper Kustom:** 3 wallpaper SVG obsidian-ungu bawaan (offline-ready), upload gambar sendiri (`png/jpg/webp/gif`), pakai URL gambar, serta slider Blur & Opacity Overlay yang tersimpan di server.
-- **Monitor CPU, RAM, ZRAM & Suhu Akurat:**
-  - CPU % delta langsung dari `/proc/stat` + per-core + frekuensi MHz + suhu SoC.
-  - RAM fisik akurat dari `/proc/meminfo` (`MemTotal - MemAvailable`, `Buff/Cache`, `Free`, cocok dengan `free -h` & `htop`).
-  - ZRAM rasio kompresi & RAM terpakai dari `/sys/block/zram0/mm_stat`.
-  - Grafik *live sparkline* 60 titik, status disk `/` & `/DATA` (termasuk cek opsi `nofail`), traffic jaringan RX/TX, dan daftar port TCP aktif (`ss -tlnp`).
-- **App Store (Tinggal Install):**
-  - **ZRAM 2GB Optimizer** (`ZRAM_PERCENTAGE=107`, `MEM_LIMIT_PERCENTAGE=50`)
-  - **Toolkit Server Dasar** (`htop`, `curl`, `jq`, `git`, `net-tools`)
-  - **Tailscale VPN Privat**
-  - **Docker Engine + Compose** (otomatis mengarahkan `data-root` ke `/DATA/docker` jika `/DATA` ter-mount)
-  - **CasaOS (`:80`)**
-  - **OpenWA API** (sudah dipasang `mem_limit: 768m`)
-  - **n8n Workflow** (sudah dipasang `mem_limit: 768m`, `Asia/Jakarta`, pruning otomatis)
-  - **Samba Share (`/DATA`)**, **Uptime Kuma**, **Portainer CE**
-  - Dilengkapi pengecekan sisa disk & RAM sebelum install + tombol **Lihat Skrip** + streaming log langsung.
-- **Terminal Web Interaktif:** WebSocket PTY murni ke `/bin/bash -l` (`xterm.js` saat online + fallback konsol REST otomatis saat offline) lengkap dengan tombol cepat sentuh HP (`Ctrl+C`, `Tab`, `↑`, `↓`, `free -h`, `docker ps`, `tailscale status`).
-- **Peringatan & Notifikasi STB Mati Jam Berapa (Downtime Tracker WIB):**
-  - Heartbeat atomik persisten (`fsync`) + deteksi **shutdown bersih** (`ExecStop` systemd) vs **mati mendadak / mati lampu**.
-  - Aman untuk STB tanpa baterai RTC (**NTP clock-jump guard**).
-  - Mencatat perkiraan jam mati (WIB), jam hidup kembali, durasi padam, banner peringatan di web, Browser Notification API, dan kirim otomatis ke **WhatsApp (OpenWA API)**, **Telegram Bot**, atau **Webhook kustom (n8n)**.
-  - Dilengkapi `scripts/geoferdzx-peer-watch.sh` untuk dipasang di STB 1 agar langsung tahu *sebelum* STB 2 hidup kembali!
-- **Bridge CasaOS:** Pantau status online/offline CasaOS STB 1 (`http://100.112.247.3` / fallback LAN `http://192.168.100.86`), `n8n` (`/healthz`), `openwa-api`, dan CasaOS lokal di port `:80`. Sekaligus mencatat riwayat jika CasaOS STB 1 mati/online lagi.
-- **File Manager `/DATA` & Backup 1-Klik:** Kelola file `/DATA` (blokir baca `.env`/kunci privat otomatis) dan buat arsip backup `.tar.gz` ke `/DATA/backups`.
-
+Berjalan langsung di atas Armbian menggunakan **Python 3 stdlib murni** — kompatibel penuh **Python 3.7.3 hingga 3.13+**, tanpa `node_modules`, tanpa `pip install`, dan tanpa Docker baru (`python3 -S -B`, `MALLOC_ARENA_MAX=1`, ~21–26 MiB RAM RSS). Port default **`8800`** (tidak bentrok dengan CasaOS `:80`).
 
 ---
 
-## Optimasi Hemat RAM (v1.1.0)
+## Yang Baru di v1.2.0 (Semua Fitur v1.1.0 Tetap Utuh!)
 
-- **Raw socket HTTP/1.1 & WebSocket server:** menghilangkan modul berat `http.server`, `socketserver`, `http.cookies`, `zoneinfo`, `mimetypes`, `pathlib`, dan `urllib.parse`.
-- **Probe HTTP lokal tanpa `ssl`/`urllib`:** cek status CasaOS, `n8n`, dan `OpenWA` memakai TCP socket ringan; modul HTTPS (`urllib.request`) baru dimuat saat mengirim alert Telegram/HTTPS.
-- **Flag runtime systemd hemat memori:** `python3 -S -B`, `MALLOC_ARENA_MAX=1`, `PYTHONDONTWRITEBYTECODE=1`, dan `MemoryMax=256M` (tetap lega untuk proses anak `apt-get`/`docker` di App Store).
-- **Streaming download 64 KiB:** mengunduh arsip backup besar (misal ~955 MB) tidak lagi memuat seluruh file ke RAM.
-- **Adaptive Polling & Mode Eco UI (tombol daun di topbar / Setelan):** server tidur saat tidak ada browser yang membuka panel; tab browser yang tersembunyi otomatis menjeda polling; efek `backdrop-filter: blur` berat dimatikan di HP/laptop agar lebih enteng.
-- **1-Klik `RAM Tuner (Hemat Memori STB)` di App Store:** menerapkan `vm.swappiness=100`, `vm.vfs_cache_pressure=50`, `vm.page-cluster=0` khusus ZRAM, dan membatasi ukuran log `systemd-journald` (24 MB RAM / 32 MB disk).
+- **Wallpaper Aktif di Semua Layar:** memperbaiki bug `z-index` CSS sehingga wallpaper tampil jernih di Login **dan seluruh menu OS**. Tersedia **6 wallpaper SVG offline** (`Obsidian Nebula`, `Midnight Aurora`, `Violet Grid`, `Emerald Obsidian`, `Cyber Cyan`, `Crimson Eclipse`), **auto-kompres upload foto di browser** (≤1600px, irit disk 6.4G), 4 warna aksen, serta slider Blur, Dim & **Transparansi Kartu** (kolom URL wallpaper sudah dihapus).
+- **Tata Letak Baru & Scroll Terisolasi:** jam & tanggal WIB besar, bar cari cepat (lompat ke menu/app/skrip), 4 kartu statistik seragam, grid **Aplikasi & Pintasan** lebih menonjol, panel **Kesehatan & Jaringan** (Tailscale, CasaOS, NTP WIB, Watchdog, Suhu, Port & Python), serta **Mode Layar Monitor (Ambient TV)**.
+- **Panel Multi-STB (2 STB dalam 1 Layar):** pantau **STB 2 (Geoferdzx)** dan **STB 1 (CasaOS • `PRODUKSI`)** berdampingan lengkap dengan metrik CPU/RAM/ZRAM/suhu, detail `/DATA` (`sdb1`/`sdc1`, `LABEL=DATAHDD`, status `nofail`), status `mem_limit` container Docker, pengaman konfirmasi ketik **`STB1`** sebelum restart container produksi, dan cek cepat layanan EMPER LINK.
+- **Mode Privasi / Screenshot Aman:** ikon mata di *topbar* menyamarkan semua IP Tailscale (`100.•••.•••.•••`) dan IP LAN (`192.168.•••.•••`) secara default, bisa dibuka kapan saja + opsi *auto-hide* otomatis.
+- **Tailscale Auto-Install & Panel Lengkap:** `install.sh` otomatis memasang Tailscale (aman dengan fallback jika offline, opsi `GEOFERDZX_SKIP_TAILSCALE=1` dan `GEOFERDZX_TS_AUTHKEY=tskey-...`). Panel menampilkan status, IP masked/revealable, link login interaktif, Auth Key, **Auto-Reconnect Watchdog** cron 2 menit, dan daftar **Peers + Ping**.
+- **Script Hub (10 Skrip Kurasi):** filter `Semua`, `Aman`, `Sistem`, `Jaringan`, `STB 1`, label `READ-ONLY` vs `UBAH SISTEM`, pratinjau isi skrip, dan streaming log eksekusi.
+- **Cek & Update dari GitHub** di menu **Setelan** (default `godenmas7/geoferdxcos`).
 
 ---
 
-## 1. Upload ke GitHub
+## 1. Upload ke Root GitHub (`godenmas7/geoferdxcos`)
 
-Ekstrak `geoferdzx-os-v1.1.0.zip`, lalu push isi folder `geoferdzx/` ke repository GitHub baru kamu (misal `https://github.com/USERNAME/geoferdzx.git`):
+Agar perintah `curl` 1 baris dan tombol **Cek Update GitHub** berjalan mulus, upload **isi di dalam** folder `geoferdzx/` langsung ke **root** repository (bukan di dalam subfolder `geoferdzx/`):
+
+- `VERSION`, `README.md`, `LICENSE`, `.gitignore`
+- `install.sh`, `update.sh`, `uninstall.sh`
+- `server/`, `web/`, `scripts/`
+
+---
+
+## 2. Install di STB 2 (Armbian ZTE B860H)
 
 ```bash
-cd geoferdzx
-git init
-git add .
-git commit -m "Initial release Geoferdzx OS v1.1.0 (Ultra-Low RAM)"
-git branch -M main
-git remote add origin https://github.com/USERNAME/geoferdzx.git
-git push -u origin main
+git clone https://github.com/godenmas7/geoferdxcos.git /tmp/gfx && bash /tmp/gfx/install.sh
 ```
+
+Atau 1 baris langsung (setelah file dirapikan di root repo):
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/godenmas7/geoferdxcos/main/install.sh)
+```
+
+*(Opsional)* lewati auto-install Tailscale atau pakai Auth Key:
+```bash
+GEOFERDZX_SKIP_TAILSCALE=1 bash /tmp/gfx/install.sh
+# atau:
+GEOFERDZX_TS_AUTHKEY="tskey-auth-XXXX" bash /tmp/gfx/install.sh
+```
+
+### Update dari versi sebelumnya (v1.0 / v1.1)
+```bash
+rm -rf /tmp/gfx && git clone https://github.com/godenmas7/geoferdxcos.git /tmp/gfx && bash /tmp/gfx/update.sh
+```
+Semua wallpaper upload, token, password, dan riwayat downtime tetap utuh di `/opt/geoferdzx/data`.
 
 ---
 
-## 2. Install di STB 2 (Armbian ZTE B860H) lewat GitHub
+## 3. Pasang Agen Ringan di STB 1 (Multi-STB Tanpa Docker Baru)
 
-Login SSH ke STB 2 sebagai `root`, lalu jalankan:
+Salin `scripts/stb1-metrics-agent.py` ke STB 1 (`/opt/geoferdzx-agent/stb1-metrics-agent.py`), buat token Bearer acak, lalu jalankan lewat `systemd` **hanya di antarmuka Tailscale `100.112.247.3:8810`** (panduan perintah siap salin juga ada di menu **2 STB → Panduan Pasang**). Setelah aktif, masukkan URL `http://100.112.247.3:8810` + token di Geoferdzx STB 2.
 
-```bash
-git clone https://github.com/USERNAME/geoferdzx.git /tmp/geoferdzx && bash /tmp/geoferdzx/install.sh
-```
-
-Atau satu baris langsung dari raw GitHub (jika repo diset **Public**):
-
-```bash
-GEOFERDZX_REPO="https://github.com/USERNAME/geoferdzx.git" bash <(curl -fsSL https://raw.githubusercontent.com/USERNAME/geoferdzx/main/install.sh)
-```
-
-Setelah selesai, buka di browser HP atau laptop:
-- **LAN:** `http://IP_STB2:8800`
-- **Tailscale:** `http://IP_TAILSCALE_STB2:8800`
-- **Login default (jika dilewati saat install):** username `admin`, password `geoferdzx` (segera ganti di menu **Setelan**).
-
-### Update di kemudian hari
-```bash
-cd /tmp/geoferdzx && bash update.sh
-```
-Semua wallpaper upload, pengaturan CasaOS, password, dan riwayat downtime tetap utuh di `/opt/geoferdzx/data`.
-
----
-
-## 3. Menghubungkan dengan CasaOS (STB 1 & STB 2)
-
-1. **Di Geoferdzx (STB 2):** Buka menu **CasaOS**, masukkan alamat CasaOS STB 1 (contoh `http://100.112.247.3` lewat Tailscale atau `http://192.168.100.86` via LAN), lalu aktifkan opsi pemantauan downtime peer.
-2. **Di CasaOS (STB 1):** Kamu bisa menambahkan Geoferdzx sebagai shortcut/bookmark di layar CasaOS dengan mengarahkan URL ke `http://IP_TAILSCALE_STB2:8800`.
-3. **Jika CasaOS juga dipasang di STB 2:** Pasang lewat **App Store → CasaOS (Port 80)** — tidak bentrok karena Geoferdzx memakai port `8800`.
-
----
-
-## 4. Notifikasi Real-Time Saat STB 2 Masih Mati (Opsional)
-
-Geoferdzx otomatis mencatat jam mati & mengirim alert begitu STB 2 **hidup kembali**. Kalau ingin dapat peringatan **tepat saat STB 2 masih offline**, salin `scripts/geoferdzx-peer-watch.sh` ke STB 1, isi `STB2_PING_URL` (arah `/api/public/ping`), serta `TG_BOT_TOKEN`/`TG_CHAT_ID` atau `WEBHOOK_URL` n8n, lalu tambahkan ke `crontab -e` di STB 1:
-
-```cron
-* * * * * /root/geoferdzx-peer-watch.sh
-```
+Dari arah sebaliknya (CasaOS STB 1), cukup tambahkan shortcut URL mengarah ke `http://IP_TAILSCALE_STB2:8800`.
 
 ---
 
 ## Catatan Keamanan
 
-- **Jangan port-forward port `8800` ke internet publik.** Gunakan jaringan lokal Wi-Fi atau **Tailscale** untuk akses jarak jauh.
-- File sensitif seperti `.env`, `*.key`, `id_rsa*`, dan `auth.json` otomatis diblokir di menu File Manager.
-- Untuk STB yang memakai Armbian *community trunk*, hindari menjalankan `apt upgrade` sembarangan sebelum punya backup.
+- **Jangan *port-forward* port `8800` atau `8810` ke internet publik.** Gunakan LAN atau Tailscale.
+- Login default jika menekan Enter saat install: `admin` / `geoferdzx` (segera ganti di menu **Setelan**).
+- File sensitif (`.env`, `*.key`, `id_rsa*`, `auth.json`) otomatis diblokir di File Manager.
 - Lisensi: MIT.

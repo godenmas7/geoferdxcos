@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 """
-Geoferdzx OS v1.1.0 — Ultra-Low RAM Edition (Mode Hemat RAM)
+Geoferdzx OS v1.2.0 — Ultra-Low RAM Multi-STB Edition
 Lightweight Web OS Panel for Armbian STB (ZTE B860H, HG680P & aarch64).
-Zero external dependencies; runs cleanly with `python3 -S -B` and MALLOC_ARENA_MAX=1.
+100% Python 3 standard library (compatible Python 3.7.3 through 3.13+).
+Runs cleanly with `python3 -S -B` and MALLOC_ARENA_MAX=1.
 
-Memory optimizations over v1.0.0:
-  - Raw socket HTTP/1.1 + RFC 6455 WebSocket server (removes http.server/socketserver/cookies: -11 MiB RSS)
-  - Zero ssl/urllib.request at boot: local HTTP probes use raw sockets (-10 MiB RSS)
-  - Fixed UTC+7 WIB timezone & static MIME table (removes zoneinfo/mimetypes: -1.4 MiB RSS)
-  - Pure os.path & manual URL/cookie helpers (removes pathlib/urllib.parse/secrets)
-  - Lazy imports for hashlib/hmac/base64/subprocess/tarfile/pty/urllib(https)
-  - 64 KiB streaming for file downloads & static assets (prevents OOM on large backups)
-  - Adaptive metrics loop: sleeps completely when no browser views the dashboard
-  - Eco Mode toggle (default ON): 5s polling, 30-point history, 10s Docker cache, no CSS blur
+New in v1.2.0 (all v1.1.0 features preserved!):
+  - Full-screen wallpaper active across ALL views (fixed z-index + card_opacity + accent themes)
+  - Privacy Mode / Mode Screenshot Aman (mask Tailscale 100.x.x.x & LAN IPs, reveal/auto-hide)
+  - Multi-STB Dashboard (STB 2 local + STB 1 CasaOS via stb1-metrics-agent.py, confirm="STB1" guard)
+  - Tailscale Manager (status, peers, ping, login URL capture, authkey, watchdog toggle)
+  - Script Hub (10 curated scripts, READ-ONLY vs UBAH SISTEM badges, preview + streaming runner)
+  - System Health Check (NTP WIB synced, Python 3.7 notice, trunk warning, /DATA nofail, ports)
+  - GitHub Update Checker (default godenmas7/geoferdxcos) + 1-click update job
 """
 
 import collections
@@ -28,15 +28,18 @@ import sys
 import threading
 import time
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 WIB = datetime.timezone(datetime.timedelta(hours=7), name="WIB")
+DAYS_ID = ("Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu")
 MONTHS_ID = ("Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des")
 
 SERVER_DIR = os.path.dirname(os.path.abspath(__file__))
 APP_ROOT = os.path.dirname(SERVER_DIR)
 WEB_DIR = os.path.join(APP_ROOT, "web")
+SCRIPTS_DIR = os.path.join(APP_ROOT, "scripts")
 BUILTIN_WP_DIR = os.path.join(SERVER_DIR, "wallpapers")
 CATALOG_PATH = os.path.join(SERVER_DIR, "app_catalog.json")
+SCRIPTS_CATALOG_PATH = os.path.join(SERVER_DIR, "scripts_catalog.json")
 
 DATA_DIR = os.environ.get("GEOFERDZX_DATA_DIR", os.path.join(APP_ROOT, "data"))
 USER_WP_DIR = os.path.join(DATA_DIR, "wallpapers")
@@ -83,9 +86,10 @@ CONN_SEM = threading.BoundedSemaphore(MAX_CONNS)
 _FILE_LOCK = threading.Lock()
 STREAM_CHUNK = 65536
 WS_MAGIC = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+VALID_ACCENTS = ("purple", "cyan", "emerald", "rose")
 
 # ---------------------------------------------------------------------------
-# Lightweight Helpers (Zero Heavy Stdlib Imports)
+# Lightweight Helpers (Zero Heavy Stdlib Imports, Python 3.7+ Safe)
 # ---------------------------------------------------------------------------
 
 def rand_hex(nbytes=16):
@@ -109,9 +113,14 @@ def now_wib(epoch=None):
 def fmt_wib(epoch=None):
     dt = now_wib(epoch)
     return (
-        f"{dt.day:02d} {MONTHS_ID[dt.month - 1]} {dt.year} "
-        f"{dt.hour:02d}:{dt.minute:02d}:{dt.second:02d} WIB"
+        "%02d %s %d %02d:%02d:%02d WIB"
+        % (dt.day, MONTHS_ID[dt.month - 1], dt.year, dt.hour, dt.minute, dt.second)
     )
+
+
+def fmt_date_long_wib(epoch=None):
+    dt = now_wib(epoch)
+    return "%s, %02d %s %d WIB" % (DAYS_ID[dt.weekday()], dt.day, MONTHS_ID[dt.month - 1], dt.year)
 
 
 def fmt_duration(seconds):
@@ -121,13 +130,13 @@ def fmt_duration(seconds):
     m, sec = divmod(rem, 60)
     parts = []
     if d:
-        parts.append(f"{d} hari")
+        parts.append("%d hari" % d)
     if h:
-        parts.append(f"{h} jam")
+        parts.append("%d jam" % h)
     if m:
-        parts.append(f"{m} mnt")
+        parts.append("%d mnt" % m)
     if sec or not parts:
-        parts.append(f"{sec} dtk")
+        parts.append("%d dtk" % sec)
     return " ".join(parts)
 
 
@@ -177,7 +186,6 @@ def url_unquote(s):
 
 
 def parse_url(raw):
-    # Returns (path, query_dict)
     qpos = raw.find("?")
     if qpos == -1:
         return raw, {}
@@ -196,8 +204,7 @@ def parse_url(raw):
 
 
 def parse_http_url(url):
-    # Lightweight http(s) URL splitter -> (scheme, host, port, path_and_query)
-    m = re.match(r"^(https?)://(\[[^\]]+\]|[^/:?#]+)(?::(\d+))?([^#]*)$", url.strip())
+    m = re.match(r"^(https?)://(\[[^\]]+\]|[^/:?#]+)(?::(\d+))?([^#]*)$", str(url or "").strip())
     if not m:
         return None
     scheme = m.group(1).lower()
@@ -243,8 +250,16 @@ def get_self_rss_bytes():
     return 0
 
 
+def _which(cmd):
+    for p in os.environ.get("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin").split(":"):
+        fp = os.path.join(p, cmd)
+        if os.path.isfile(fp) and os.access(fp, os.X_OK):
+            return fp
+    return None
+
+
 def raw_http_request(url, method="GET", headers=None, body_bytes=None, timeout=3.0, max_read=1024):
-    """Uses raw socket for http:// (saves ~10 MiB RSS from ssl/urllib.request).
+    """Raw TCP HTTP/1.1 for http:// (saves ~10 MiB RSS from ssl/urllib.request).
     Lazy-imports urllib.request only for https:// URLs."""
     parsed = parse_http_url(url)
     if not parsed:
@@ -262,13 +277,17 @@ def raw_http_request(url, method="GET", headers=None, body_bytes=None, timeout=3
         except Exception as exc:
             return 0, "", str(exc)[:100]
 
-    # Plain HTTP/1.1 over raw TCP socket (fast, zero OpenSSL/urllib RAM!)
-    hdrs = {"Host": host if port == 80 else f"{host}:{port}", "Connection": "close", "User-Agent": f"Geoferdzx/{VERSION}"}
+    hdrs = {
+        "Host": host if port == 80 else "%s:%d" % (host, port),
+        "Connection": "close",
+        "User-Agent": "Geoferdzx/" + VERSION,
+    }
     if headers:
         hdrs.update(headers)
     if body_bytes is not None:
         hdrs["Content-Length"] = str(len(body_bytes))
-    head = f"{method} {path} HTTP/1.1\r\n" + "".join(f"{k}: {v}\r\n" for k, v in hdrs.items()) + "\r\n"
+    head = "%s %s HTTP/1.1\r\n" % (method, path)
+    head += "".join("%s: %s\r\n" % (k, v) for k, v in hdrs.items()) + "\r\n"
     sock = None
     try:
         sock = socket.create_connection((host, port), timeout=timeout)
@@ -279,7 +298,7 @@ def raw_http_request(url, method="GET", headers=None, body_bytes=None, timeout=3
         buf = bytearray()
         cap = max(2048, max_read + 1024)
         while len(buf) < cap:
-            chunk = sock.recv(min(2048, cap - len(buf)))
+            chunk = sock.recv(min(4096, cap - len(buf)))
             if not chunk:
                 break
             buf.extend(chunk)
@@ -299,6 +318,13 @@ def raw_http_request(url, method="GET", headers=None, body_bytes=None, timeout=3
                 sock.close()
             except Exception:
                 pass
+
+
+def parse_ver_tuple(v):
+    nums = [int(x) for x in re.findall(r"\d+", str(v or ""))[:3]]
+    while len(nums) < 3:
+        nums.append(0)
+    return tuple(nums)
 
 
 # ---------------------------------------------------------------------------
@@ -378,14 +404,20 @@ class AuthManager:
 
 
 DEFAULT_SETTINGS = {
-    "device_name": "STB 2 • Geoferdzx",
+    "device_name": "STB 2 • Armbian",
     "os_label": "Geoferdzx OS",
     "eco_mode": True,
+    "accent_theme": "purple",
+    "privacy_mode": True,
+    "privacy_mask_lan": True,
+    "privacy_auto_hide_sec": 30,
+    "github_repo": "https://github.com/godenmas7/geoferdxcos",
     "wallpaper": {
         "mode": "preset",
         "value": "obsidian-nebula.svg",
-        "blur": 0,
-        "dim": 28,
+        "blur": 6,
+        "dim": 24,
+        "card_opacity": 72,
     },
     "casaos": {
         "enabled": True,
@@ -396,6 +428,13 @@ DEFAULT_SETTINGS = {
         "n8n_url": "http://100.112.247.3:5678",
         "openwa_url": "http://100.112.247.3:2785",
         "monitor_peer_downtime": True,
+    },
+    "stb1_agent": {
+        "enabled": True,
+        "url": "http://100.112.247.3:8810",
+        "token": "",
+        "node_label": "STB 1 • HG680P (CasaOS)",
+        "sheets_url": "",
     },
     "alerts": {
         "heartbeat_interval_sec": 30,
@@ -415,8 +454,8 @@ DEFAULT_SETTINGS = {
     },
     "shortcuts": [
         {"id": "casaos-remote", "name": "CasaOS STB 1", "url": "http://100.112.247.3", "icon": "grid", "color": "#8b5cf6"},
-        {"id": "n8n-remote", "name": "n8n STB 1", "url": "http://100.112.247.3:5678", "icon": "workflow", "color": "#a855f7"},
-        {"id": "openwa-remote", "name": "OpenWA STB 1", "url": "http://100.112.247.3:2785", "icon": "message", "color": "#7c3aed"},
+        {"id": "n8n-remote", "name": "n8n STB 1", "url": "http://100.112.247.3:5678", "icon": "workflow", "color": "#ec4899"},
+        {"id": "openwa-remote", "name": "OpenWA STB 1", "url": "http://100.112.247.3:2785", "icon": "message", "color": "#10b981"},
     ],
 }
 
@@ -444,6 +483,13 @@ class SettingsManager:
     def __init__(self):
         raw = read_json(SETTINGS_FILE, {})
         self.data = deep_merge(DEFAULT_SETTINGS, raw)
+        # Migrate deprecated URL wallpaper mode cleanly
+        wp = self.data.get("wallpaper", {})
+        if wp.get("mode") == "url":
+            wp["mode"] = "preset"
+            wp["value"] = "obsidian-nebula.svg"
+        if self.data.get("accent_theme") not in VALID_ACCENTS:
+            self.data["accent_theme"] = "purple"
         if not os.path.exists(SETTINGS_FILE):
             write_json_atomic(SETTINGS_FILE, self.data, 0o600)
 
@@ -456,6 +502,9 @@ class SettingsManager:
         al["openwa_api_key_set"] = bool(al.get("openwa_api_key"))
         al["telegram_bot_token"] = ""
         al["openwa_api_key"] = ""
+        ag = out.get("stb1_agent", {})
+        ag["token_set"] = bool(ag.get("token"))
+        ag["token"] = ""
         return out
 
     def update(self, patch):
@@ -467,15 +516,30 @@ class SettingsManager:
             for sec_key in ("telegram_bot_token", "openwa_api_key"):
                 if sec_key in pa and pa[sec_key] in ("", None, "__KEEP__"):
                     pa[sec_key] = cur_alerts.get(sec_key, "")
-                if f"clear_{sec_key}" in pa and pa.pop(f"clear_{sec_key}"):
+                if ("clear_" + sec_key) in pa and pa.pop("clear_" + sec_key):
                     pa[sec_key] = ""
             if "heartbeat_interval_sec" in pa:
                 pa["heartbeat_interval_sec"] = max(10, min(300, int(pa["heartbeat_interval_sec"])))
             if "min_downtime_sec" in pa:
                 pa["min_downtime_sec"] = max(20, min(3600, int(pa["min_downtime_sec"])))
 
-        if "eco_mode" in patch:
-            patch["eco_mode"] = bool(patch["eco_mode"])
+        cur_agent = self.data.get("stb1_agent", {})
+        if isinstance(patch.get("stb1_agent"), dict):
+            pag = patch["stb1_agent"]
+            if "token" in pag and pag["token"] in ("", None, "__KEEP__"):
+                pag["token"] = cur_agent.get("token", "")
+            if pag.pop("clear_token", False):
+                pag["token"] = ""
+
+        for bkey in ("eco_mode", "privacy_mode", "privacy_mask_lan"):
+            if bkey in patch:
+                patch[bkey] = bool(patch[bkey])
+
+        if "privacy_auto_hide_sec" in patch:
+            patch["privacy_auto_hide_sec"] = max(0, min(300, int(patch["privacy_auto_hide_sec"])))
+
+        if "accent_theme" in patch and patch["accent_theme"] not in VALID_ACCENTS:
+            patch["accent_theme"] = "purple"
 
         if isinstance(patch.get("wallpaper"), dict):
             wp = patch["wallpaper"]
@@ -483,13 +547,13 @@ class SettingsManager:
                 wp["blur"] = max(0, min(24, int(wp["blur"])))
             if "dim" in wp:
                 wp["dim"] = max(0, min(85, int(wp["dim"])))
-            if "value" in wp:
-                val = str(wp["value"]).strip()
-                if wp.get("mode") == "url":
-                    if not re.match(r"^https?://", val):
-                        wp["value"] = ""
-                else:
-                    wp["value"] = os.path.basename(val)
+            if "card_opacity" in wp:
+                wp["card_opacity"] = max(40, min(95, int(wp["card_opacity"])))
+            if wp.get("mode") == "url":
+                wp["mode"] = "preset"
+                wp["value"] = "obsidian-nebula.svg"
+            elif "value" in wp:
+                wp["value"] = os.path.basename(str(wp["value"]).strip())
 
         if isinstance(patch.get("shortcuts"), list):
             clean_sc = []
@@ -520,13 +584,13 @@ class SettingsManager:
 def send_alert_channels(settings_data, title, body, event):
     al = settings_data.get("alerts", {})
     sent = []
-    full_msg = f"{title}\n{body}"
+    full_msg = "%s\n%s" % (title, body)
 
     if al.get("telegram_enabled") and al.get("telegram_bot_token") and al.get("telegram_chat_id"):
-        tg_url = f"https://api.telegram.org/bot{al['telegram_bot_token']}/sendMessage"
+        tg_url = "https://api.telegram.org/bot%s/sendMessage" % al["telegram_bot_token"]
         payload = json.dumps({"chat_id": al["telegram_chat_id"], "text": full_msg}).encode("utf-8")
         code, _, err = raw_http_request(tg_url, "POST", {"Content-Type": "application/json"}, payload, timeout=8)
-        sent.append("telegram" if 200 <= code < 300 else f"telegram_err:{code or err[:20]}")
+        sent.append("telegram" if 200 <= code < 300 else "telegram_err:%s" % (code or err[:20]))
 
     if al.get("openwa_enabled") and al.get("openwa_url") and al.get("openwa_chat_id"):
         base = al["openwa_url"].rstrip("/")
@@ -535,17 +599,17 @@ def send_alert_channels(settings_data, title, body, event):
             ep = "/" + ep
         chat_id = str(al["openwa_chat_id"]).strip()
         if "@" not in chat_id and re.match(r"^\d+$", chat_id):
-            chat_id = f"{chat_id}@c.us"
+            chat_id = chat_id + "@c.us"
         hdrs = {"Content-Type": "application/json"}
         if al.get("openwa_api_key"):
             hdrs["X-Api-Key"] = al["openwa_api_key"]
-            hdrs["Authorization"] = f"Bearer {al['openwa_api_key']}"
+            hdrs["Authorization"] = "Bearer " + al["openwa_api_key"]
         payload = json.dumps({
             "chatId": chat_id, "to": chat_id, "text": full_msg,
             "message": full_msg, "session": al.get("openwa_session") or "default",
         }).encode("utf-8")
         code, _, err = raw_http_request(base + ep, "POST", hdrs, payload, timeout=8)
-        sent.append("openwa" if 200 <= code < 300 else f"openwa_err:{code or err[:20]}")
+        sent.append("openwa" if 200 <= code < 300 else "openwa_err:%s" % (code or err[:20]))
 
     if al.get("webhook_enabled") and al.get("webhook_url"):
         payload = json.dumps({
@@ -553,7 +617,7 @@ def send_alert_channels(settings_data, title, body, event):
             "title": title, "message": body, "event": event, "sent_at_wib": fmt_wib(),
         }).encode("utf-8")
         code, _, err = raw_http_request(al["webhook_url"], "POST", {"Content-Type": "application/json"}, payload, timeout=8)
-        sent.append("webhook" if 200 <= code < 300 else f"webhook_err:{code or err[:20]}")
+        sent.append("webhook" if 200 <= code < 300 else "webhook_err:%s" % (code or err[:20]))
 
     return sent
 
@@ -584,7 +648,7 @@ class DowntimeTracker:
     def _append_event(self, ev, dispatch=True):
         with self.lock:
             self.events.insert(0, ev)
-            del self.events[50:]  # cap to 50 entries for low RAM
+            del self.events[50:]
             write_json_atomic(DOWNTIME_FILE, self.events, 0o600)
         if dispatch:
             def _bg():
@@ -622,21 +686,18 @@ class DowntimeTracker:
                 on_epoch = boot_epoch if boot_epoch >= off_epoch else now
                 dur = max(0.0, on_epoch - off_epoch)
                 ev_type = "clean_restart"
-                title = f"Restart / Shutdown Normal — {dev}"
-                msg = (
-                    f"Perangkat mati normal sekitar {fmt_wib(off_epoch)} "
-                    f"dan hidup kembali {fmt_wib(on_epoch)} (durasi ±{fmt_duration(dur)})."
+                title = "Restart / Shutdown Normal — %s" % dev
+                msg = "Perangkat mati normal sekitar %s dan hidup kembali %s (durasi ±%s)." % (
+                    fmt_wib(off_epoch), fmt_wib(on_epoch), fmt_duration(dur)
                 )
             else:
                 off_epoch = last_epoch
                 on_epoch = boot_epoch if boot_epoch >= off_epoch else now
                 dur = max(0.0, on_epoch - off_epoch)
                 ev_type = "power_loss"
-                title = f"⚠️ STB Mati Mendadak / Mati Lampu — {dev}"
-                msg = (
-                    f"Perkiraan jam mati (heartbeat terakhir): {fmt_wib(off_epoch)}\n"
-                    f"Hidup kembali: {fmt_wib(on_epoch)}\n"
-                    f"Total durasi mati: ±{fmt_duration(dur)}"
+                title = "⚠️ STB Mati Mendadak / Mati Lampu — %s" % dev
+                msg = "Perkiraan jam mati (heartbeat terakhir): %s\nHidup kembali: %s\nTotal durasi mati: ±%s" % (
+                    fmt_wib(off_epoch), fmt_wib(on_epoch), fmt_duration(dur)
                 )
             ev = {
                 "id": rand_hex(6), "type": ev_type,
@@ -653,8 +714,10 @@ class DowntimeTracker:
             dur = now - off_epoch
             ev = {
                 "id": rand_hex(6), "type": "service_pause", "severity": "warning",
-                "title": f"Panel Geoferdzx sempat berhenti — {dev}",
-                "message": f"Berhenti sekitar {fmt_wib(off_epoch)}, aktif kembali {fmt_wib(now)} (±{fmt_duration(dur)}).",
+                "title": "Panel Geoferdzx sempat berhenti — %s" % dev,
+                "message": "Berhenti sekitar %s, aktif kembali %s (±%s)." % (
+                    fmt_wib(off_epoch), fmt_wib(now), fmt_duration(dur)
+                ),
                 "off_at_wib": fmt_wib(off_epoch), "on_at_wib": fmt_wib(now),
                 "off_epoch": round(off_epoch, 1), "on_epoch": round(now, 1),
                 "duration_sec": int(round(dur)), "duration_human": fmt_duration(dur),
@@ -699,12 +762,14 @@ class DowntimeTracker:
                 dur = now - st["since"]
                 ev = {
                     "id": rand_hex(6), "type": "peer_recovered", "severity": "info",
-                    "title": f"✅ {peer_label} Kembali Online",
-                    "message": f"Offline sejak {fmt_wib(st['since'])}, kembali online {fmt_wib(now)} (±{fmt_duration(dur)}).",
+                    "title": "✅ %s Kembali Online" % peer_label,
+                    "message": "Offline sejak %s, kembali online %s (±%s)." % (
+                        fmt_wib(st["since"]), fmt_wib(now), fmt_duration(dur)
+                    ),
                     "off_at_wib": fmt_wib(st["since"]), "on_at_wib": fmt_wib(now),
                     "off_epoch": round(st["since"], 1), "on_epoch": round(now, 1),
                     "duration_sec": int(round(dur)), "duration_human": fmt_duration(dur),
-                    "unread": True, "notified_via": [], "source": f"peer:{peer_id}",
+                    "unread": True, "notified_via": [], "source": "peer:" + peer_id,
                 }
                 self._append_event(ev, dispatch=True)
                 st["since"] = now
@@ -717,12 +782,12 @@ class DowntimeTracker:
                 st["since"] = now
                 ev = {
                     "id": rand_hex(6), "type": "peer_offline", "severity": "critical",
-                    "title": f"🔴 {peer_label} Tidak Merespons / Mati",
-                    "message": f"Terdeteksi offline mulai {fmt_wib(now)} (2x pengecekan gagal berturut-turut).",
+                    "title": "🔴 %s Tidak Merespons / Mati" % peer_label,
+                    "message": "Terdeteksi offline mulai %s (2x pengecekan gagal berturut-turut)." % fmt_wib(now),
                     "off_at_wib": fmt_wib(now), "on_at_wib": "-",
                     "off_epoch": round(now, 1), "on_epoch": 0,
                     "duration_sec": 0, "duration_human": "Sedang offline",
-                    "unread": True, "notified_via": [], "source": f"peer:{peer_id}",
+                    "unread": True, "notified_via": [], "source": "peer:" + peer_id,
                 }
                 self._append_event(ev, dispatch=True)
 
@@ -748,7 +813,7 @@ class DowntimeTracker:
 
 
 # ---------------------------------------------------------------------------
-# Accurate Kernel Metrics Sampler (Adaptive: 0% CPU when no browser connected)
+# Accurate Kernel Metrics Sampler (Adaptive)
 # ---------------------------------------------------------------------------
 
 def _read_proc_stat():
@@ -799,8 +864,7 @@ def _read_cpu_temp():
     for entry in sorted(os.listdir(base)):
         if not entry.startswith("thermal_zone"):
             continue
-        tf = os.path.join(base, entry, "temp")
-        raw_s = read_text(tf).strip()
+        raw_s = read_text(os.path.join(base, entry, "temp")).strip()
         if not raw_s:
             continue
         try:
@@ -864,7 +928,10 @@ def _read_disks():
             pct = round((used / (used + avail)) * 100.0, 1) if (used + avail) > 0 else 0.0
             has_nofail = None
             if path == "/DATA":
-                has_nofail = any((not fl.strip().startswith("#")) and "/DATA" in fl and "nofail" in fl for fl in fstab.splitlines())
+                has_nofail = any(
+                    (not fl.strip().startswith("#")) and "/DATA" in fl and "nofail" in fl
+                    for fl in fstab.splitlines()
+                )
             disks.append({
                 "mount": path, "label": label, "total_bytes": total,
                 "used_bytes": used, "avail_bytes": avail, "percent": pct,
@@ -913,6 +980,7 @@ def get_system_info(fetch_ips=True):
         "os_id": os_id,
         "kernel": os.uname().release,
         "arch": os.uname().machine,
+        "python_version": "%d.%d.%d" % sys.version_info[:3],
         "cpu_count": os.cpu_count() or 1,
         "ips": ips,
         "tailscale_ip": ips.get("tailscale0", ""),
@@ -951,6 +1019,45 @@ def get_listening_ports():
     return sorted(ports, key=lambda x: int(x["port"]) if str(x["port"]).isdigit() else 99999)
 
 
+def get_system_health():
+    now_e = time.time()
+    ntp_synced = now_e >= 1735689600  # >= 2025-01-01
+    si = get_system_info(False)
+    disks = _read_disks()
+    data_d = None
+    for d in disks:
+        if d["mount"] == "/DATA":
+            data_d = d
+            break
+
+    watchdog_cron = False
+    if _which("crontab"):
+        import subprocess
+        try:
+            r = subprocess.run(["crontab", "-l"], capture_output=True, text=True, timeout=3)
+            watchdog_cron = "geoferdzx-ts-watchdog" in (r.stdout or "")
+        except Exception:
+            watchdog_cron = False
+
+    ports = get_listening_ports()
+    lan_ports = sum(1 for p in ports if p.get("public_lan"))
+    return {
+        "ntp_synced": ntp_synced,
+        "ntp_waiting": DOWNTIME.pending_prev is not None,
+        "now_wib": fmt_wib(now_e),
+        "year": now_wib(now_e).year,
+        "python_version": si["python_version"],
+        "os_name": si["os_name"],
+        "is_trunk_armbian": si["is_trunk_armbian"],
+        "data_mounted": data_d is not None,
+        "data_nofail": data_d["has_nofail"] if data_d else None,
+        "watchdog_cron": watchdog_cron,
+        "temp_c": _read_cpu_temp(),
+        "ports_total": len(ports),
+        "ports_lan": lan_ports,
+    }
+
+
 class MetricsSampler:
     def __init__(self, settings):
         self.settings = settings
@@ -962,7 +1069,7 @@ class MetricsSampler:
         self.latest = {}
         self.sysinfo = get_system_info(fetch_ips=False)
         self._sysinfo_at = 0.0
-        self.last_client_ts = 0.0  # stays idle when no browser views dashboard!
+        self.last_client_ts = 0.0
 
     def _sync_maxlen(self):
         eco = bool(self.settings.get(False).get("eco_mode", True))
@@ -1034,10 +1141,14 @@ class MetricsSampler:
             self.sysinfo = get_system_info(fetch_ips=True)
             self._sysinfo_at = now_e
 
+        dt_wib = now_wib(now_e)
         snap = {
             "ts_epoch": round(now_e, 1),
             "ts_wib": fmt_wib(now_e),
-            "clock_hhmmss": now_wib(now_e).strftime("%H:%M:%S"),
+            "date_long_wib": fmt_date_long_wib(now_e),
+            "clock_hhmm": dt_wib.strftime("%H:%M"),
+            "clock_hhmmss": dt_wib.strftime("%H:%M:%S"),
+            "ntp_synced": now_e >= 1735689600,
             "uptime_sec": int(up),
             "uptime_human": fmt_duration(up),
             "boot_wib": fmt_wib(now_e - up),
@@ -1083,18 +1194,238 @@ class MetricsSampler:
 
 
 # ---------------------------------------------------------------------------
-# Docker Manager & App Store (Lazy Subprocess)
+# Tailscale Manager
+# ---------------------------------------------------------------------------
+
+def get_tailscale_status():
+    installed = bool(_which("tailscale"))
+    watchdog = False
+    if _which("crontab"):
+        import subprocess
+        try:
+            r = subprocess.run(["crontab", "-l"], capture_output=True, text=True, timeout=3)
+            watchdog = "geoferdzx-ts-watchdog" in (r.stdout or "")
+        except Exception:
+            pass
+    if not installed:
+        return {
+            "installed": False, "running": False, "backend_state": "NotInstalled",
+            "version": "", "ip": "", "hostname": "", "auth_url": "",
+            "peers": [], "watchdog_active": watchdog, "error": "Tailscale belum terpasang.",
+        }
+
+    import subprocess
+    ver = ""
+    try:
+        vr = subprocess.run(["tailscale", "version"], capture_output=True, text=True, timeout=3)
+        ver = (vr.stdout or "").splitlines()[0].strip() if vr.stdout else ""
+    except Exception:
+        pass
+
+    ts_ip = ""
+    try:
+        ir = subprocess.run(["tailscale", "ip", "-4"], capture_output=True, text=True, timeout=3)
+        if ir.returncode == 0 and ir.stdout.strip():
+            ts_ip = ir.stdout.strip().splitlines()[0].strip()
+    except Exception:
+        pass
+
+    backend_state = "Unknown"
+    auth_url = ""
+    self_host = socket.gethostname()
+    peers = []
+    err = ""
+    try:
+        sr = subprocess.run(["tailscale", "status", "--json"], capture_output=True, text=True, timeout=5)
+        if sr.returncode == 0 and sr.stdout.strip():
+            data = json.loads(sr.stdout)
+            backend_state = str(data.get("BackendState", "Unknown"))
+            auth_url = str(data.get("AuthURL", "") or "")
+            snode = data.get("Self") or {}
+            self_host = str(snode.get("HostName") or self_host)
+            if not ts_ip and snode.get("TailscaleIPs"):
+                for ip in snode["TailscaleIPs"]:
+                    if "." in ip:
+                        ts_ip = ip
+                        break
+            peer_map = data.get("Peer") or {}
+            for _, p in peer_map.items():
+                pip = ""
+                for x in (p.get("TailscaleIPs") or []):
+                    if "." in x:
+                        pip = x
+                        break
+                peers.append({
+                    "hostname": str(p.get("HostName") or p.get("DNSName") or "peer").split(".")[0],
+                    "ip": pip,
+                    "os": str(p.get("OS") or ""),
+                    "online": bool(p.get("Online", False)),
+                    "rx_bytes": int(p.get("RxBytes", 0) or 0),
+                    "tx_bytes": int(p.get("TxBytes", 0) or 0),
+                    "last_seen": str(p.get("LastSeen") or ""),
+                })
+            peers.sort(key=lambda x: (not x["online"], x["hostname"].lower()))
+        else:
+            err = (sr.stderr or "tailscaled tidak merespons.").strip()[:160]
+    except Exception as exc:
+        err = str(exc)[:160]
+
+    return {
+        "installed": True,
+        "running": backend_state == "Running" and bool(ts_ip),
+        "backend_state": backend_state,
+        "version": ver,
+        "ip": ts_ip,
+        "hostname": self_host,
+        "auth_url": auth_url,
+        "peers": peers,
+        "watchdog_active": watchdog,
+        "error": err,
+    }
+
+
+def tailscale_action(action, payload=None):
+    payload = payload or {}
+    import subprocess
+    if action == "install":
+        cmd = "curl -fsSL https://tailscale.com/install.sh | sh && systemctl enable --now tailscaled"
+        return True, JOB_RUNNER.start("Tailscale Install", "ts-install", cmd)
+    if action == "up":
+        if not _which("tailscale"):
+            return False, {"error": "Tailscale belum terpasang."}
+        try:
+            proc = subprocess.Popen(
+                ["tailscale", "up", "--reset=false"],
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            )
+            out_lines = []
+            auth_url = ""
+            t0 = time.monotonic()
+            while (time.monotonic() - t0) < 7.0:
+                if proc.poll() is not None:
+                    rest = proc.stdout.read() if proc.stdout else ""
+                    if rest:
+                        out_lines.append(rest)
+                    break
+                time.sleep(0.3)
+            try:
+                if proc.poll() is None:
+                    proc.terminate()
+            except Exception:
+                pass
+            full = "\n".join(out_lines)
+            if not full:
+                st = get_tailscale_status()
+                auth_url = st.get("auth_url", "")
+                if st.get("running"):
+                    return True, {"ok": True, "message": "Tailscale sudah tersambung!", "ip": st["ip"], "auth_url": ""}
+            m = re.search(r"https://login\.tailscale\.com/\S+", full)
+            if m:
+                auth_url = m.group(0)
+            return True, {"ok": True, "auth_url": auth_url, "output": full[:1200] or ("Buka link login untuk menyambungkan." if auth_url else "Perintah tailscale up dijalankan.")}
+        except Exception as exc:
+            return False, {"error": str(exc)}
+    if action == "authkey":
+        key = str(payload.get("authkey", "")).strip()
+        if not re.match(r"^tskey-[a-zA-Z0-9_-]{10,160}$", key):
+            return False, {"error": "Format Auth Key Tailscale tidak valid (awalan tskey-...)."}
+        try:
+            res = subprocess.run(["tailscale", "up", "--authkey=" + key], capture_output=True, text=True, timeout=20)
+            ok = res.returncode == 0
+            return ok, {"ok": ok, "output": (res.stdout + (res.stderr or "")).strip()[:800]}
+        except Exception as exc:
+            return False, {"error": str(exc)}
+    if action == "down":
+        r = subprocess.run(["tailscale", "down"], capture_output=True, text=True, timeout=10)
+        return r.returncode == 0, {"ok": r.returncode == 0, "output": (r.stdout + (r.stderr or "")).strip() or "Tailscale diputus."}
+    if action == "restart":
+        r = subprocess.run(["systemctl", "restart", "tailscaled"], capture_output=True, text=True, timeout=15)
+        return r.returncode == 0, {"ok": r.returncode == 0, "output": (r.stdout + (r.stderr or "")).strip() or "tailscaled di-restart."}
+    if action == "logout":
+        r = subprocess.run(["tailscale", "logout"], capture_output=True, text=True, timeout=15)
+        return r.returncode == 0, {"ok": r.returncode == 0, "output": (r.stdout + (r.stderr or "")).strip() or "Berhasil logout dari Tailscale."}
+    if action == "ping":
+        target = str(payload.get("target", "")).strip()
+        if not re.match(r"^[a-zA-Z0-9.:-]{1,64}$", target):
+            return False, {"error": "Target ping tidak valid."}
+        r = subprocess.run(["tailscale", "ping", "-c", "2", "--timeout=4s", target], capture_output=True, text=True, timeout=12)
+        return True, {"ok": r.returncode == 0, "output": (r.stdout + (r.stderr or "")).strip() or "Selesai."}
+    if action in ("watchdog_on", "watchdog_off"):
+        wscript = os.path.join(SCRIPTS_DIR, "net-tailscale-watchdog.sh")
+        flag = "--install" if action == "watchdog_on" else "--remove"
+        r = subprocess.run(["bash", wscript, flag], capture_output=True, text=True, timeout=10)
+        return r.returncode == 0, {"ok": r.returncode == 0, "output": (r.stdout + (r.stderr or "")).strip()}
+    return False, {"error": "Aksi Tailscale tidak dikenal."}
+
+
+# ---------------------------------------------------------------------------
+# Generic Streaming Job Runner (App Store + Script Hub + GitHub Update)
+# ---------------------------------------------------------------------------
+
+class JobRunner:
+    def __init__(self):
+        self.jobs = {}
+        self.lock = threading.Lock()
+
+    def start(self, label, tag, script_cmd, on_done=None):
+        jid = rand_hex(6)
+        job = {
+            "id": jid, "app_id": tag, "app_name": label, "action": "run",
+            "status": "running", "log": "[%s] Memulai %s...\n" % (fmt_wib(), label),
+            "started_at": fmt_wib(), "finished_at": "", "returncode": None,
+        }
+        with self.lock:
+            self.jobs[jid] = job
+            if len(self.jobs) > 12:
+                del self.jobs[next(iter(self.jobs))]
+
+        def _run():
+            import subprocess
+            try:
+                proc = subprocess.Popen(
+                    ["bash", "-c", script_cmd], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                    text=True, bufsize=1, env=dict(os.environ, DEBIAN_FRONTEND="noninteractive"),
+                )
+                for line in proc.stdout:
+                    with self.lock:
+                        job["log"] = (job["log"] + line)[-36000:]
+                rc = proc.wait(timeout=600)
+                with self.lock:
+                    job["returncode"] = rc
+                    job["status"] = "success" if rc == 0 else "failed"
+                    job["finished_at"] = fmt_wib()
+                    job["log"] += "\n[%s] Selesai dengan kode %d.\n" % (job["finished_at"], rc)
+            except Exception as exc:
+                with self.lock:
+                    job["returncode"] = -1
+                    job["status"] = "failed"
+                    job["finished_at"] = fmt_wib()
+                    job["log"] += "\nERROR: %s\n" % exc
+            finally:
+                if on_done:
+                    try:
+                        on_done()
+                    except Exception:
+                        pass
+                gc.collect()
+
+        threading.Thread(target=_run, daemon=True).start()
+        return job
+
+    def get(self, jid):
+        with self.lock:
+            j = self.jobs.get(jid)
+            return dict(j) if j else None
+
+
+JOB_RUNNER = JobRunner()
+
+
+# ---------------------------------------------------------------------------
+# Docker Manager & App Store
 # ---------------------------------------------------------------------------
 
 _DOCKER_CACHE = {"ts": 0.0, "data": None}
-
-
-def _which(cmd):
-    for p in os.environ.get("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin").split(":"):
-        fp = os.path.join(p, cmd)
-        if os.path.isfile(fp) and os.access(fp, os.X_OK):
-            return fp
-    return None
 
 
 def get_docker_status(force=False, ttl=10.0):
@@ -1160,8 +1491,6 @@ def docker_action(name, action):
 class AppStoreManager:
     def __init__(self, metrics):
         self.metrics = metrics
-        self.jobs = {}
-        self.lock = threading.Lock()
         self._installed_cache = {}
 
     def load_catalog(self):
@@ -1205,7 +1534,6 @@ class AppStoreManager:
         script = app.get("install_script" if action == "install" else "uninstall_script", "")
         if not script:
             return False, {"error": "Skrip tidak tersedia."}
-
         if action == "install":
             snap = self.metrics.get_snapshot()
             root_disk = next((d for d in snap.get("disks", []) if d["mount"] == "/"), None)
@@ -1213,75 +1541,78 @@ class AppStoreManager:
             if root_disk:
                 avail_mb = root_disk["avail_bytes"] / (1024 * 1024)
                 if avail_mb < min_disk and not (os.path.ismount("/DATA") and app.get("container_name")):
-                    return False, {"error": f"Ruang disk / tersisa {avail_mb:.0f} MB, butuh ≥ {min_disk} MB."}
+                    return False, {"error": "Ruang disk / tersisa %.0f MB, butuh >= %d MB." % (avail_mb, min_disk)}
 
-        jid = rand_hex(6)
-        job = {
-            "id": jid, "app_id": app_id, "app_name": app["name"], "action": action,
-            "status": "running", "log": f"[{fmt_wib()}] Memulai {action} {app['name']}...\n",
-            "started_at": fmt_wib(), "finished_at": "", "returncode": None,
-        }
-        with self.lock:
-            self.jobs[jid] = job
-            if len(self.jobs) > 10:
-                del self.jobs[next(iter(self.jobs))]
+        def _clear():
+            self._installed_cache.pop(app_id, None)
+            _DOCKER_CACHE["ts"] = 0.0
 
-        def _runner():
-            import subprocess
-            try:
-                proc = subprocess.Popen(
-                    ["bash", "-c", script], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                    text=True, bufsize=1, env={**os.environ, "DEBIAN_FRONTEND": "noninteractive"},
-                )
-                for line in proc.stdout:
-                    with self.lock:
-                        job["log"] = (job["log"] + line)[-32000:]
-                rc = proc.wait(timeout=600)
-                with self.lock:
-                    job["returncode"] = rc
-                    job["status"] = "success" if rc == 0 else "failed"
-                    job["finished_at"] = fmt_wib()
-                    job["log"] += f"\n[{job['finished_at']}] Selesai dengan kode {rc}.\n"
-            except Exception as exc:
-                with self.lock:
-                    job["returncode"] = -1
-                    job["status"] = "failed"
-                    job["finished_at"] = fmt_wib()
-                    job["log"] += f"\nERROR: {exc}\n"
-            finally:
-                self._installed_cache.pop(app_id, None)
-                _DOCKER_CACHE["ts"] = 0.0
-                gc.collect()
-
-        threading.Thread(target=_runner, daemon=True).start()
-        return True, job
-
-    def get_job(self, jid):
-        with self.lock:
-            j = self.jobs.get(jid)
-            return dict(j) if j else None
+        verb = "Install" if action == "install" else "Hapus"
+        return True, JOB_RUNNER.start("%s %s" % (verb, app["name"]), app_id, script, on_done=_clear)
 
 
 # ---------------------------------------------------------------------------
-# CasaOS Bridge (Uses Raw Socket HTTP Probe — Zero SSL/urllib Overhead on LAN!)
+# Script Hub Manager
 # ---------------------------------------------------------------------------
 
-def _http_probe(url, timeout=2.5):
+def list_scripts():
+    items = read_json(SCRIPTS_CATALOG_PATH, [])
+    out = []
+    for s in items:
+        fn = os.path.basename(str(s.get("filename", "")))
+        full = os.path.join(SCRIPTS_DIR, fn)
+        item = dict(s)
+        item["exists"] = os.path.isfile(full)
+        item["size_bytes"] = os.path.getsize(full) if item["exists"] else 0
+        out.append(item)
+    return out
+
+
+def get_script_source(script_id):
+    for s in read_json(SCRIPTS_CATALOG_PATH, []):
+        if s.get("id") == script_id:
+            fn = os.path.basename(str(s.get("filename", "")))
+            full = os.path.join(SCRIPTS_DIR, fn)
+            if os.path.isfile(full):
+                return {"ok": True, "id": script_id, "filename": fn, "title": s.get("title", fn), "risk": s.get("risk", "read-only"), "content": read_text(full)}
+            return {"ok": False, "error": "File skrip tidak ditemukan di disk."}
+    return {"ok": False, "error": "Skrip tidak terdaftar."}
+
+
+def run_script_job(script_id):
+    for s in read_json(SCRIPTS_CATALOG_PATH, []):
+        if s.get("id") == script_id:
+            fn = os.path.basename(str(s.get("filename", "")))
+            full = os.path.join(SCRIPTS_DIR, fn)
+            if not os.path.isfile(full):
+                return False, {"error": "File skrip tidak ditemukan."}
+            cmd = str(s.get("run_cmd", "bash {path}")).replace("{path}", "'%s'" % full.replace("'", "'\\''"))
+            return True, JOB_RUNNER.start(s.get("title", fn), "script-" + script_id, cmd)
+    return False, {"error": "Skrip tidak terdaftar."}
+
+
+# ---------------------------------------------------------------------------
+# CasaOS Bridge & Multi-STB (STB 2 Local + STB 1 Agent/Fallback)
+# ---------------------------------------------------------------------------
+
+def _http_probe(url, timeout=2.5, max_read=240):
     if not url or not parse_http_url(url):
-        return {"online": False, "code": 0, "latency_ms": 0, "error": "URL belum diisi"}
+        return {"online": False, "code": 0, "latency_ms": 0, "preview": "", "error": "URL belum diisi"}
     t0 = time.monotonic()
-    code, body, err = raw_http_request(url, "GET", timeout=timeout, max_read=200)
+    code, body, err = raw_http_request(url, "GET", timeout=timeout, max_read=max_read)
     lat = int((time.monotonic() - t0) * 1000)
     if code > 0:
-        return {"online": True, "code": code, "latency_ms": lat, "preview": body[:120], "error": ""}
+        return {"online": True, "code": code, "latency_ms": lat, "preview": body[:160], "error": ""}
     return {"online": False, "code": 0, "latency_ms": lat, "preview": "", "error": err}
 
 
-def check_casaos_bridge(settings):
+def check_casaos_bridge(settings, check_poll=False):
     cfg = settings.get(False).get("casaos", {})
     local_port = int(cfg.get("local_port", 80) or 80)
     local_installed = bool(_which("casaos") or os.path.isdir("/var/lib/casaos"))
-    local_probe = _http_probe(f"http://127.0.0.1:{local_port}/", 1.5) if local_installed else {"online": False, "code": 0, "latency_ms": 0, "error": "Belum terpasang lokal"}
+    local_probe = _http_probe("http://127.0.0.1:%d/" % local_port, 1.5) if local_installed else {
+        "online": False, "code": 0, "latency_ms": 0, "error": "Belum terpasang lokal"
+    }
 
     remote_url = str(cfg.get("url", "")).strip()
     lan_url = str(cfg.get("lan_fallback_url", "")).strip()
@@ -1289,9 +1620,10 @@ def check_casaos_bridge(settings):
     lan_probe = _http_probe(lan_url, 2.0) if (not remote_probe["online"] and lan_url) else None
 
     n8n_url = str(cfg.get("n8n_url", "")).strip().rstrip("/")
-    n8n_health = _http_probe(f"{n8n_url}/healthz", 2.5) if n8n_url else None
+    n8n_health = _http_probe(n8n_url + "/healthz", 2.5) if n8n_url else None
+    n8n_poll = _http_probe(n8n_url + "/webhook/bigseller-command-poll", 3.0) if (check_poll and n8n_url) else None
     openwa_url = str(cfg.get("openwa_url", "")).strip().rstrip("/")
-    openwa_probe = _http_probe(f"{openwa_url}/", 2.5) if openwa_url else None
+    openwa_probe = _http_probe(openwa_url + "/", 2.5) if openwa_url else None
 
     return {
         "enabled": bool(cfg.get("enabled", True)),
@@ -1304,10 +1636,99 @@ def check_casaos_bridge(settings):
             "primary": remote_probe, "lan_fallback": lan_probe,
         },
         "services": {
-            "n8n": {"url": n8n_url, "health": n8n_health},
+            "n8n": {"url": n8n_url, "health": n8n_health, "poll": n8n_poll},
             "openwa": {"url": openwa_url, "health": openwa_probe},
         },
     }
+
+
+def fetch_stb1_agent_metrics(settings):
+    cfg = settings.get(False).get("stb1_agent", {})
+    base = str(cfg.get("url", "")).strip().rstrip("/")
+    tok = str(cfg.get("token", "")).strip()
+    if not cfg.get("enabled", True) or not base:
+        return {"connected": False, "error": "Agen STB 1 belum diaktifkan.", "metrics": None}
+    hdrs = {}
+    if tok:
+        hdrs["Authorization"] = "Bearer " + tok
+    code, body, err = raw_http_request(base + "/metrics", "GET", headers=hdrs, timeout=3.0, max_read=16384)
+    if code == 200 and body:
+        try:
+            data = json.loads(body)
+            return {"connected": True, "error": "", "metrics": data}
+        except Exception:
+            return {"connected": False, "error": "Respons agen bukan JSON valid.", "metrics": None}
+    if code == 401:
+        return {"connected": False, "error": "Token agen STB 1 salah (HTTP 401).", "metrics": None}
+    return {"connected": False, "error": err or ("Agen belum terpasang (HTTP %d)" % code if code else "Agen STB 1 tidak merespons"), "metrics": None}
+
+
+def remote_stb1_docker_action(settings, name, action, confirm):
+    if str(confirm or "").strip().upper() != "STB1":
+        return False, {"error": "Ketik STB1 untuk konfirmasi aksi pada server produksi STB 1!"}
+    cfg = settings.get(False).get("stb1_agent", {})
+    base = str(cfg.get("url", "")).strip().rstrip("/")
+    tok = str(cfg.get("token", "")).strip()
+    if not base:
+        return False, {"error": "URL agen STB 1 belum diset."}
+    hdrs = {"Content-Type": "application/json", "X-Confirm": "STB1"}
+    if tok:
+        hdrs["Authorization"] = "Bearer " + tok
+    payload = json.dumps({"name": name, "action": action}).encode("utf-8")
+    code, body, err = raw_http_request(base + "/docker/action", "POST", hdrs, payload, timeout=25.0, max_read=4096)
+    if code == 200:
+        try:
+            return True, json.loads(body)
+        except Exception:
+            return True, {"ok": True, "output": body}
+    return False, {"error": body or err or ("HTTP %d" % code)}
+
+
+# ---------------------------------------------------------------------------
+# GitHub Update Checker
+# ---------------------------------------------------------------------------
+
+def check_github_update(settings):
+    repo_url = str(settings.get(False).get("github_repo", "https://github.com/godenmas7/geoferdxcos")).strip().rstrip("/")
+    m = re.match(r"^https?://github\.com/([^/]+)/([^/]+?)(?:\.git)?$", repo_url)
+    if not m:
+        return {"ok": False, "error": "Format URL repo GitHub tidak valid."}
+    owner, repo = m.group(1), m.group(2)
+    # Try flat root VERSION first, then nested geoferdzx/VERSION
+    for branch in ("main", "master"):
+        for sub in ("VERSION", "geoferdzx/VERSION"):
+            raw_url = "https://raw.githubusercontent.com/%s/%s/%s/%s" % (owner, repo, branch, sub)
+            code, body, _ = raw_http_request(raw_url, "GET", timeout=6.0, max_read=64)
+            if code == 200 and body.strip():
+                remote_ver = body.strip().splitlines()[0].strip()
+                has_update = parse_ver_tuple(remote_ver) > parse_ver_tuple(VERSION)
+                return {
+                    "ok": True, "current": VERSION, "latest": remote_ver,
+                    "has_update": has_update, "repo": repo_url, "branch": branch, "layout": sub,
+                }
+    return {"ok": False, "current": VERSION, "error": "File VERSION belum ditemukan di repo GitHub (%s/%s)." % (owner, repo)}
+
+
+def apply_github_update(settings):
+    repo_url = str(settings.get(False).get("github_repo", "https://github.com/godenmas7/geoferdxcos")).strip().rstrip("/")
+    if not re.match(r"^https?://github\.com/[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+(?:\.git)?$", repo_url):
+        return False, {"error": "URL repo GitHub tidak valid."}
+    script = """set -e
+TMP_UPD="/tmp/gfx-update-$$"
+rm -rf "$TMP_UPD"
+git clone --depth 1 '%s' "$TMP_UPD"
+if [ -f "$TMP_UPD/update.sh" ]; then
+  bash "$TMP_UPD/update.sh"
+elif [ -f "$TMP_UPD/geoferdzx/update.sh" ]; then
+  bash "$TMP_UPD/geoferdzx/update.sh"
+else
+  echo "update.sh tidak ditemukan di repo."
+  rm -rf "$TMP_UPD"
+  exit 1
+fi
+rm -rf "$TMP_UPD"
+""" % repo_url
+    return True, JOB_RUNNER.start("Update Geoferdzx dari GitHub", "github-update", script)
 
 
 # ---------------------------------------------------------------------------
@@ -1338,7 +1759,7 @@ def create_backup_archive():
     backup_dir = os.path.join(root, "backups")
     os.makedirs(backup_dir, exist_ok=True)
     ts = now_wib().strftime("%Y-%m-%d_%H%M%S")
-    fname = f"geoferdzx_backup_{ts}.tar.gz"
+    fname = "geoferdzx_backup_%s.tar.gz" % ts
     out_file = os.path.join(backup_dir, fname)
     sources = [(DATA_DIR, "geoferdzx_data")]
     for cand in ("AppData/geoferdzx", "AppData/emperlink"):
@@ -1525,7 +1946,6 @@ _STOP_BG = threading.Event()
 def _metrics_loop():
     while not _STOP_BG.is_set():
         eco = bool(SETTINGS.get(False).get("eco_mode", True))
-        # Adaptive sleep: completely idle when no browser requested /api/metrics in last 15s!
         if (time.monotonic() - METRICS.last_client_ts) < 15.0:
             try:
                 METRICS.sample_once()
@@ -1556,7 +1976,7 @@ def _heartbeat_and_peer_loop():
 
 
 # ---------------------------------------------------------------------------
-# Raw Socket HTTP/1.1 Server (64 KiB Streaming, Zero http.server Bloat)
+# Raw Socket HTTP/1.1 Server (64 KiB Streaming)
 # ---------------------------------------------------------------------------
 
 STATUS_TEXT = {
@@ -1568,9 +1988,9 @@ STATUS_TEXT = {
 
 def send_response(sock, status, body=b"", content_type="application/octet-stream", extra_headers=None, head_only=False):
     lines = [
-        f"HTTP/1.1 {status} {STATUS_TEXT.get(status, 'OK')}",
-        f"Content-Type: {content_type}",
-        f"Content-Length: {len(body)}",
+        "HTTP/1.1 %d %s" % (status, STATUS_TEXT.get(status, "OK")),
+        "Content-Type: " + content_type,
+        "Content-Length: %d" % len(body),
         "X-Content-Type-Options: nosniff",
         "X-Frame-Options: SAMEORIGIN",
         "Referrer-Policy: same-origin",
@@ -1578,7 +1998,7 @@ def send_response(sock, status, body=b"", content_type="application/octet-stream
     ]
     if extra_headers:
         for k, v in extra_headers.items():
-            lines.append(f"{k}: {v}")
+            lines.append("%s: %s" % (k, v))
     sock.sendall(("\r\n".join(lines) + "\r\n\r\n").encode("latin-1"))
     if not head_only and body:
         sock.sendall(body)
@@ -1590,7 +2010,6 @@ def send_json(sock, obj, status=200, extra_headers=None, head_only=False):
 
 
 def stream_file(sock, path, cache_sec=0, download_name=None, head_only=False):
-    """Streams files in 64 KiB chunks — downloading a 955 MB backup uses < 256 KiB RAM!"""
     if not os.path.isfile(path):
         send_json(sock, {"error": "File tidak ditemukan."}, 404, head_only=head_only)
         return
@@ -1598,15 +2017,14 @@ def stream_file(sock, path, cache_sec=0, download_name=None, head_only=False):
     mime = guess_mime(path)
     hdrs = [
         "HTTP/1.1 200 OK",
-        f"Content-Type: {mime}",
-        f"Content-Length: {size}",
-        f"Cache-Control: {'public, max-age=' + str(cache_sec) if cache_sec else 'no-cache'}",
+        "Content-Type: " + mime,
+        "Content-Length: %d" % size,
+        "Cache-Control: " + ("public, max-age=%d" % cache_sec if cache_sec else "no-cache"),
         "X-Content-Type-Options: nosniff",
         "Connection: close",
     ]
     if download_name:
-        safe_fn = download_name.replace('"', "")
-        hdrs.append(f'Content-Disposition: attachment; filename="{safe_fn}"')
+        hdrs.append('Content-Disposition: attachment; filename="%s"' % download_name.replace('"', ""))
     sock.sendall(("\r\n".join(hdrs) + "\r\n\r\n").encode("latin-1"))
     if head_only:
         return
@@ -1642,7 +2060,7 @@ def read_http_request(sock):
 
     cl = int(headers.get("content-length", "0") or 0)
     if cl > 12 * 1024 * 1024:
-        return method, target, headers, None  # too large
+        return method, target, headers, None
     body = bytearray(rest)
     while len(body) < cl:
         chunk = sock.recv(min(STREAM_CHUNK, cl - len(body)))
@@ -1682,12 +2100,12 @@ def handle_client(sock):
             sock.sendall((
                 "HTTP/1.1 101 Switching Protocols\r\n"
                 "Upgrade: websocket\r\nConnection: Upgrade\r\n"
-                f"Sec-WebSocket-Accept: {accept}\r\n\r\n"
+                "Sec-WebSocket-Accept: %s\r\n\r\n" % accept
             ).encode("ascii"))
             handle_pty_websocket(sock)
             return
 
-        # GET / HEAD routes
+        # GET / HEAD
         if method in ("GET", "HEAD"):
             if path == "/api/public/ping":
                 send_json(sock, {
@@ -1706,6 +2124,7 @@ def handle_client(sock):
                     "os_label": st.get("os_label", "Geoferdzx OS"),
                     "device_name": st.get("device_name", "STB 2"),
                     "eco_mode": bool(st.get("eco_mode", True)),
+                    "accent_theme": st.get("accent_theme", "purple"),
                     "wallpaper": st.get("wallpaper", {}),
                 }, head_only=head_only)
                 return
@@ -1739,6 +2158,37 @@ def handle_client(sock):
                 if path == "/api/system/ports":
                     send_json(sock, {"ports": get_listening_ports()}, head_only=head_only)
                     return
+                if path == "/api/system/health":
+                    send_json(sock, get_system_health(), head_only=head_only)
+                    return
+                if path == "/api/tailscale/status":
+                    send_json(sock, get_tailscale_status(), head_only=head_only)
+                    return
+                if path == "/api/nodes/status":
+                    poll_flag = qs.get("poll", ["0"])[0] == "1"
+                    send_json(sock, {
+                        "stb2_local": METRICS.get_snapshot(),
+                        "stb1_agent": fetch_stb1_agent_metrics(SETTINGS),
+                        "bridge": check_casaos_bridge(SETTINGS, check_poll=poll_flag),
+                        "stb1_config": {
+                            "url": SETTINGS.get(False).get("stb1_agent", {}).get("url", ""),
+                            "enabled": bool(SETTINGS.get(False).get("stb1_agent", {}).get("enabled", True)),
+                            "node_label": SETTINGS.get(False).get("stb1_agent", {}).get("node_label", "STB 1 • HG680P"),
+                            "sheets_url": SETTINGS.get(False).get("stb1_agent", {}).get("sheets_url", ""),
+                        },
+                    }, head_only=head_only)
+                    return
+                if path == "/api/scripts":
+                    send_json(sock, {"scripts": list_scripts()}, head_only=head_only)
+                    return
+                if path == "/api/scripts/view":
+                    sid_q = qs.get("id", [""])[0]
+                    res = get_script_source(sid_q)
+                    send_json(sock, res, 200 if res.get("ok") else 404, head_only=head_only)
+                    return
+                if path == "/api/update/check":
+                    send_json(sock, check_github_update(SETTINGS), head_only=head_only)
+                    return
                 if path == "/api/docker/containers":
                     force = qs.get("refresh", ["0"])[0] == "1"
                     ttl = 10.0 if SETTINGS.get(False).get("eco_mode", True) else 4.5
@@ -1749,7 +2199,7 @@ def handle_client(sock):
                     return
                 if path.startswith("/api/jobs/"):
                     jid = path.split("/", 3)[3]
-                    job = APPSTORE.get_job(jid)
+                    job = JOB_RUNNER.get(jid)
                     send_json(sock, job if job else {"error": "Job tidak ditemukan"}, 200 if job else 404, head_only=head_only)
                     return
                 if path == "/api/settings":
@@ -1758,13 +2208,18 @@ def handle_client(sock):
                 if path == "/api/wallpapers":
                     presets = sorted(f for f in os.listdir(BUILTIN_WP_DIR) if os.path.isfile(os.path.join(BUILTIN_WP_DIR, f)))
                     uploads = sorted(f for f in os.listdir(USER_WP_DIR) if os.path.isfile(os.path.join(USER_WP_DIR, f)))
-                    send_json(sock, {"presets": presets, "uploads": uploads, "active": SETTINGS.get(False).get("wallpaper", {})}, head_only=head_only)
+                    send_json(sock, {
+                        "presets": presets, "uploads": uploads,
+                        "active": SETTINGS.get(False).get("wallpaper", {}),
+                        "accent_theme": SETTINGS.get(False).get("accent_theme", "purple"),
+                    }, head_only=head_only)
                     return
                 if path == "/api/alerts":
                     send_json(sock, DOWNTIME.list_alerts(), head_only=head_only)
                     return
                 if path == "/api/casaos/status":
-                    send_json(sock, check_casaos_bridge(SETTINGS), head_only=head_only)
+                    poll_flag = qs.get("poll", ["0"])[0] == "1"
+                    send_json(sock, check_casaos_bridge(SETTINGS, check_poll=poll_flag), head_only=head_only)
                     return
                 if path == "/api/files/list":
                     rel = qs.get("path", [""])[0]
@@ -1778,10 +2233,9 @@ def handle_client(sock):
                         is_dir = os.path.isdir(fp)
                         try:
                             st = os.stat(fp)
-                            rel_item = os.path.relpath(fp, root).replace("\\", "/")
                             entries.append({
-                                "name": name, "rel": rel_item, "is_dir": is_dir,
-                                "size_bytes": 0 if is_dir else st.st_size,
+                                "name": name, "rel": os.path.relpath(fp, root).replace("\\", "/"),
+                                "is_dir": is_dir, "size_bytes": 0 if is_dir else st.st_size,
                                 "mtime_wib": fmt_wib(st.st_mtime),
                                 "protected": bool(SENSITIVE_NAME_RE.search(name)),
                             })
@@ -1812,7 +2266,7 @@ def handle_client(sock):
                             if fn.endswith(".tar.gz"):
                                 fp = os.path.join(bdir, fn)
                                 st = os.stat(fp)
-                                items.append({"name": fn, "rel": f"backups/{fn}", "size_bytes": st.st_size, "mtime_wib": fmt_wib(st.st_mtime), "_t": st.st_mtime})
+                                items.append({"name": fn, "rel": "backups/" + fn, "size_bytes": st.st_size, "mtime_wib": fmt_wib(st.st_mtime), "_t": st.st_mtime})
                         items.sort(key=lambda x: x["_t"], reverse=True)
                         for x in items:
                             del x["_t"]
@@ -1825,7 +2279,7 @@ def handle_client(sock):
             stream_file(sock, os.path.join(WEB_DIR, "index.html"), head_only=head_only)
             return
 
-        # Parse JSON body for POST
+        # POST
         if method == "POST":
             try:
                 body = json.loads(raw_body.decode("utf-8")) if raw_body else {}
@@ -1839,7 +2293,7 @@ def handle_client(sock):
                         sock,
                         {"ok": True, "username": AUTH.data["username"], "default_password_changed": bool(AUTH.data.get("default_password_changed"))},
                         200,
-                        {"Set-Cookie": f"gfx_session={new_sid}; HttpOnly; Path=/; SameSite=Lax; Max-Age=604800"},
+                        {"Set-Cookie": "gfx_session=%s; HttpOnly; Path=/; SameSite=Lax; Max-Age=604800" % new_sid},
                     )
                 else:
                     send_json(sock, {"ok": False, "error": "Username atau password salah."}, 401)
@@ -1859,7 +2313,7 @@ def handle_client(sock):
                 ok, msg = AUTH.change_password(str(body.get("old_password", "")), str(body.get("new_password", "")), body.get("new_username"))
                 if ok:
                     new_sid = AUTH.create_session()
-                    send_json(sock, {"ok": True, "message": msg}, 200, {"Set-Cookie": f"gfx_session={new_sid}; HttpOnly; Path=/; SameSite=Lax; Max-Age=604800"})
+                    send_json(sock, {"ok": True, "message": msg}, 200, {"Set-Cookie": "gfx_session=%s; HttpOnly; Path=/; SameSite=Lax; Max-Age=604800" % new_sid})
                 else:
                     send_json(sock, {"ok": False, "error": msg}, 400)
                 return
@@ -1871,7 +2325,7 @@ def handle_client(sock):
 
             if path == "/api/wallpapers/upload":
                 import base64
-                raw_name = str(body.get("filename", "wallpaper.png"))
+                raw_name = str(body.get("filename", "wallpaper.webp"))
                 data_url = str(body.get("data_url", ""))
                 _, ext = os.path.splitext(raw_name.lower())
                 if ext not in (".png", ".jpg", ".jpeg", ".webp", ".gif"):
@@ -1887,13 +2341,36 @@ def handle_client(sock):
                     send_json(sock, {"error": "Maksimal ukuran gambar 6 MB."}, 400)
                     return
                 stem = re.sub(r"[^a-zA-Z0-9_-]", "_", os.path.splitext(raw_name)[0])[:40] or "wp"
-                fname = f"{stem}_{rand_hex(3)}{ext}"
+                fname = "%s_%s%s" % (stem, rand_hex(3), ext)
                 with open(os.path.join(USER_WP_DIR, fname), "wb") as f:
                     f.write(raw)
+                sz = len(raw)
                 del raw, b64, data_url, body
                 SETTINGS.update({"wallpaper": {"mode": "upload", "value": fname}})
                 gc.collect()
-                send_json(sock, {"ok": True, "filename": fname, "wallpaper": SETTINGS.get(False)["wallpaper"]})
+                send_json(sock, {"ok": True, "filename": fname, "size_bytes": sz, "wallpaper": SETTINGS.get(False)["wallpaper"]})
+                return
+
+            if path == "/api/tailscale/action":
+                ok, res = tailscale_action(str(body.get("action", "")), body)
+                send_json(sock, res, 200 if ok else 400)
+                return
+
+            if path == "/api/scripts/run":
+                ok, res = run_script_job(str(body.get("id", "")))
+                send_json(sock, res, 200 if ok else 400)
+                return
+
+            if path == "/api/nodes/stb1/docker":
+                ok, res = remote_stb1_docker_action(
+                    SETTINGS, str(body.get("name", "")), str(body.get("action", "")), str(body.get("confirm", ""))
+                )
+                send_json(sock, res, 200 if ok else 400)
+                return
+
+            if path == "/api/update/apply":
+                ok, res = apply_github_update(SETTINGS)
+                send_json(sock, res, 200 if ok else 400)
                 return
 
             if path == "/api/apps/install":
@@ -1914,7 +2391,7 @@ def handle_client(sock):
                 return
             if path == "/api/alerts/test":
                 dev = SETTINGS.get(False).get("device_name", "STB 2")
-                ev = {"type": "test", "title": f"🔔 Tes Notifikasi — {dev}", "message": f"Notifikasi aktif! {fmt_wib()}", "off_at_wib": "-", "on_at_wib": fmt_wib(), "duration_human": "Tes"}
+                ev = {"type": "test", "title": "🔔 Tes Notifikasi — " + dev, "message": "Notifikasi aktif! " + fmt_wib(), "off_at_wib": "-", "on_at_wib": fmt_wib(), "duration_human": "Tes"}
                 sent = send_alert_channels(SETTINGS.get(False), ev["title"], ev["message"], ev)
                 send_json(sock, {"ok": True, "sent": sent})
                 return
@@ -1929,7 +2406,7 @@ def handle_client(sock):
                     cwd = "/"
                 try:
                     res = subprocess.run(
-                        ["bash", "-c", f"cd {json.dumps(cwd)} && {cmd} && printf '\\n__GFX_CWD__%s' \"$PWD\""],
+                        ["bash", "-c", 'cd %s && %s && printf "\\n__GFX_CWD__%%s" "$PWD"' % (json.dumps(cwd), cmd)],
                         capture_output=True, text=True, timeout=25,
                     )
                     out = res.stdout
@@ -1992,13 +2469,13 @@ def handle_client(sock):
                 if action not in ("reboot", "poweroff"):
                     send_json(sock, {"error": "Aksi tidak valid."}, 400)
                     return
-                DOWNTIME.write_heartbeat(clean=True, reason=f"ui_{action}")
+                DOWNTIME.write_heartbeat(clean=True, reason="ui_" + action)
                 def _pw():
                     import subprocess
                     time.sleep(1.0)
                     subprocess.run([action], check=False)
                 threading.Thread(target=_pw, daemon=True).start()
-                send_json(sock, {"ok": True, "message": f"Perintah {action} dikirim (dicatat shutdown bersih)."})
+                send_json(sock, {"ok": True, "message": "Perintah %s dikirim (dicatat shutdown bersih)." % action})
                 return
 
             send_json(sock, {"error": "Endpoint tidak ditemukan."}, 404)
@@ -2062,7 +2539,6 @@ def main():
     threading.Thread(target=_metrics_loop, daemon=True).start()
     threading.Thread(target=_heartbeat_and_peer_loop, daemon=True).start()
 
-    # Keep small initial GC footprints
     gc.set_threshold(400, 5, 5)
     gc.collect()
 
@@ -2071,7 +2547,7 @@ def main():
     srv.bind((HOST, PORT))
     srv.listen(32)
     srv.settimeout(1.0)
-    print(f"Geoferdzx OS v{VERSION} (Ultra-Low RAM) berjalan di http://{HOST}:{PORT}", flush=True)
+    print("Geoferdzx OS v%s (Ultra-Low RAM Multi-STB) berjalan di http://%s:%d" % (VERSION, HOST, PORT), flush=True)
     try:
         while not _STOP_BG.is_set():
             try:
